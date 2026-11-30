@@ -14,6 +14,7 @@ const source = fs.readFileSync(
 function setup({ captureArrows = false, markerFrame = null, recording = false } = {}) {
   const text = [];
   const sprites = [];
+  const strokes = [];
   let clips = 0;
   const gradient = () => ({ addColorStop() {} });
   const document = {
@@ -41,6 +42,7 @@ function setup({ captureArrows = false, markerFrame = null, recording = false } 
     arcTo() {},
     closePath() {},
     clip() { clips++; },
+    stroke() { strokes.push(this.strokeStyle); },
     measureText() { return { width: 20 }; },
     fillText(value, x, y) { text.push({ value: String(value), x, y, align: this.textAlign, baseline: this.textBaseline, fill: this.fillStyle, font: this.font }); },
     strokeText() {},
@@ -98,8 +100,18 @@ function setup({ captureArrows = false, markerFrame = null, recording = false } 
     A.markerPrimitives.drawOrderNumber(note, A.state.padRects[note.index]);
     return [...text];
   };
-  return { A, draw, drawNumber, sprites, clips: () => clips };
+  return { A, draw, drawNumber, sprites, strokes, clips: () => clips };
 }
+
+test('chord frame falls back to a direct stroke when an offscreen canvas is unavailable', () => {
+  const { A, drawNumber, strokes } = setup();
+  A.els.chordGlowStyle = { value: 'frame' };
+  Object.assign(A.numCfg, { alpha: 1, glowAlpha: 0.7 });
+  A.state.notes[0].groupSize = 2;
+
+  assert.deepEqual(drawNumber(), []);
+  assert.deepEqual(strokes, ['rgb(171,205,239)']);
+});
 
 test('same-pad countdown and numbers share one clip in playback', () => {
   const markerFrame = { complete: true, naturalWidth: 96, naturalHeight: 96, _alpha: 1 };

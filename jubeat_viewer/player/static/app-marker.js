@@ -580,6 +580,7 @@
       if (!recording) {
         glyphLayers.clear();
         chordGlowSprites.clear();
+        clearChordAuraCache();
         vSprites.clear();
       }
     }
@@ -1286,7 +1287,7 @@
     return glowClock;
   }
 
-  const chordPulse = { time: NaN, stroke: 0, glow: 0, glowStep: 0, ring1: 0, ring2: 0, fade1: 0, fade2: 0 };
+  const chordPulse = { time: NaN, phase: 0, stroke: 0, glow: 0, glowStep: 0, ring1: 0, ring2: 0, fade1: 0, fade2: 0 };
   function pulseAt(time) {
     if (time !== chordPulse.time) {
       const phase = (time % 560) / 560;
@@ -1294,6 +1295,7 @@
       const ring2 = (phase + 0.5) % 1;
       const glow = Math.pow(0.5 - 0.5 * Math.cos(phase * Math.PI * 2), 0.75);
       chordPulse.time = time;
+      chordPulse.phase = phase;
       chordPulse.stroke = Math.pow(1 - phase, 1.4);
       chordPulse.glow = glow;
       chordPulse.glowStep = Math.round(glow * 16);
@@ -1369,7 +1371,10 @@
     const pairChanged = pair !== lastOverlayPair;
     const layoutChanged = scale !== lastNumberScale || corner !== lastNumberCorner;
     if (styleChanged || pairChanged || layoutChanged || color !== lastNumberColor || colorMode !== lastNumberMode) glyphLayers.clear();
-    if ((styleChanged && style === "frame") || pairChanged || layoutChanged) chordGlowSprites.clear();
+    if ((styleChanged && style === "frame") || pairChanged || layoutChanged) {
+      chordGlowSprites.clear();
+      clearChordAuraCache();
+    }
     if ((styleChanged && style === "glow") || pairChanged) clearChordFrameCache();
     if (pairChanged) vSprites.clear();
     lastOverlayStyle = style;
@@ -1381,7 +1386,7 @@
   }
 
   // 序号字形只随文字 / 字体 / 配色变化，呼吸却每帧都在变。把字形和描边预栅格化，
-  // 每帧只调整 globalAlpha 后贴图；光晕和波纹仍是逐帧路径，动画观感不变。
+  // 每帧只调整 globalAlpha 后贴图。
   const glyphLayers = new Map();
   const GLYPH_CACHE_LIMIT = 64;
   let glyphCacheDpr = 0;
@@ -1449,13 +1454,13 @@
     const bitmapW = Math.max(1, Math.round(cssW * dpr)), bitmapH = Math.max(1, Math.round(cssH * dpr));
     const stepX = cssW / bitmapW, stepY = cssH / bitmapH;
     const margin = 2;
-    const makeLayer = (paint, solid = false) => {
+    const makeLayer = (paint, inkMargin, solid = false) => {
       let left = anchorX - layout.x - margin, top = anchorY - layout.y - margin;
       let right = left + layout.padW + margin * 2, bottom = top + layout.padH + margin * 2;
-      // 实心字形没有阴影，缓存只留下墨迹、描边和采样余量。
-      if (solid && layout.ink) {
+      // 按墨迹范围保留描边、阴影和采样余量，减少绘制纯透明区域。
+      if (layout.ink && (!recording || solid)) {
         const [inkLeft, inkRight, inkAscent, inkDescent] = layout.ink;
-        const outline = Math.max(2, layout.size * 0.14) / 2 + margin;
+        const outline = inkMargin + margin;
         left = Math.max(left, anchorX - inkLeft - outline);
         top = Math.max(top, anchorY - inkAscent - outline);
         right = Math.min(right, anchorX + inkRight + outline);
@@ -1482,6 +1487,7 @@
 
     const layers = cached || {};
     if (wantGlow) {
+      // 阴影模糊按设备像素计，裁切为两种模糊半径各自保留余量。
       layers.glowOuter ||= makeLayer((target) => {
         base(target);
         target.shadowColor = `rgb(${rgb})`;
@@ -1489,7 +1495,7 @@
         target.lineWidth = Math.max(5, layout.size * 0.34);
         target.strokeStyle = `rgb(${rgb})`;
         target.strokeText(text, anchorX, anchorY);
-      });
+      }, Math.max(5, layout.size * 0.34) / 2 + layout.size * 2.1 / dpr);
       layers.glowInner ||= makeLayer((target) => {
         base(target);
         target.shadowColor = `rgb(${rgb})`;
@@ -1497,7 +1503,7 @@
         target.lineWidth = Math.max(3, layout.size * 0.2);
         target.strokeStyle = `rgb(${rgb})`;
         target.strokeText(text, anchorX, anchorY);
-      });
+      }, Math.max(3, layout.size * 0.2) / 2 + layout.size * 0.6 / dpr);
     }
     if (wantSolid) {
       layers.solid ||= makeLayer((target) => {
@@ -1507,7 +1513,7 @@
         target.fillStyle = palette.fill;
         target.strokeText(text, anchorX, anchorY);
         target.fillText(text, anchorX, anchorY);
-      }, true);
+      }, Math.max(2, layout.size * 0.14) / 2, true);
     }
     if ((wantGlow && (!layers.glowOuter || !layers.glowInner)) || (wantSolid && !layers.solid)) return null;
     if (!cached && glyphLayers.size >= GLYPH_CACHE_LIMIT) {
@@ -1619,14 +1625,7 @@
     return layers;
   }
 
-  // —— 同押光晕 / 波纹的离屏贴图 ——
-  //
-  // 以前每个同押 note、每一帧都要 createRadialGradient（3 个色标）+ 两圈 arc + stroke。
-  // 形状只由「格子尺寸 + 呼吸相位」决定，颜色只由配色对决定，而呼吸相位是全局的
-  // （一帧里所有同押共用同一个值）—— 所以这些都可以烘焙一次、帧内只 drawImage。
-  // 每颗 note 各自的贴图透明度留在 globalAlpha 上乘：原实现是把 ga 乘进每个色标，
-  // 这里是「色标 × globalAlpha」，结果一致（差别只有 8bit 往返的 ≤1/255 舍入）。
-  // 光晕强度按 1/16 档量化，外扩波纹保留连续变化。
+  // 录制和离屏合成不可用时，单独缓存径向光晕，波纹仍按连续相位绘制。
   const chordGlowSprites = new Map();
   const CHORD_GLOW_CACHE_LIMIT = 96;
   let chordGlowDpr = 0;
@@ -1679,6 +1678,67 @@
     target.beginPath();
     target.arc(cx, cy, radius, 0, Math.PI * 2);
     target.stroke();
+  }
+
+  // 96 档覆盖 560ms 的呼吸周期。每档取中点，避免波纹重生提前跨过半周期边界。
+  const CHORD_AURA_PHASES = 96;
+  const CHORD_AURA_BYTE_LIMIT = 6 * 1024 * 1024;
+  const chordAuraSprites = new Map();
+  let chordAuraBytes = 0;
+  let chordAuraAlpha = 0;
+
+  function clearChordAuraCache() {
+    chordAuraSprites.clear();
+    chordAuraBytes = 0;
+  }
+
+  function chordAuraSprite(rgb, layout, phase, glowStep, alpha) {
+    if (chordAuraAlpha !== alpha) {
+      clearChordAuraCache();
+      chordAuraAlpha = alpha;
+    }
+    const step = Math.floor(phase * CHORD_AURA_PHASES);
+    const size = Math.round(layout.glowSize * 16) / 16;
+    const lineWidth = Math.round(Math.max(2.5, layout.size * 0.1) * 16) / 16;
+    const key = `${rgb}|${size}|${lineWidth}|${step}|${glowStep}`;
+    const cached = chordAuraSprites.get(key);
+    if (cached) return cached;
+
+    const dpr = Math.min(canvasW > 0 ? canvas.width / canvasW : 1, 1.5);
+    const w = Math.ceil((size * 0.84 + lineWidth / 2 + 1) * 2 * dpr);
+    const bytes = w * w * 4;
+    if (bytes > CHORD_AURA_BYTE_LIMIT) return null;
+    try {
+      const sprite = document.createElement("canvas");
+      sprite.width = sprite.height = w;
+      const target = sprite.getContext("2d");
+      if (!target) return null;
+      target.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const span = w / dpr;
+      const center = span / 2;
+      const glow = glowStep / 16;
+      target.globalAlpha = alpha;
+      paintHalo(target, center, center, size, glow, size * (0.72 + 0.12 * glow), rgb);
+      const first = (step + 0.5) / CHORD_AURA_PHASES;
+      const second = (first + 0.5) % 1;
+      target.strokeStyle = `rgb(${rgb})`;
+      target.lineWidth = lineWidth;
+      target.globalAlpha = alpha * 0.85 * Math.pow(1 - first, 1.5);
+      paintRing(target, center, center, size * (0.46 + 0.38 * first));
+      target.globalAlpha = alpha * 0.85 * Math.pow(1 - second, 1.5);
+      paintRing(target, center, center, size * (0.46 + 0.38 * second));
+      while (chordAuraBytes + bytes > CHORD_AURA_BYTE_LIMIT) {
+        const [oldest, layer] = chordAuraSprites.entries().next().value;
+        chordAuraBytes -= layer.bytes;
+        chordAuraSprites.delete(oldest);
+      }
+      const layer = { sprite, span, bytes };
+      chordAuraSprites.set(key, layer);
+      chordAuraBytes += bytes;
+      return layer;
+    } catch (_) {
+      return null;
+    }
   }
 
   let numberCacheNotes = null;
@@ -1778,7 +1838,8 @@
   }
 
   function drawOrderNumber(note, rect, markerOpacity = 1, cache = orderNumberCache(), allowChord = true, allowNumber = true, frameGlowTime = null, clipped = false) {
-    if (!rect || numCfg.alpha === 0) return;
+    const numberAlpha = numCfg.alpha;
+    if (!rect || numberAlpha === 0) return;
     const showNum = allowNumber && !!(els.showNumbers && els.showNumbers.checked);
     // 同押高亮和「音符序号」是两个开关：只开高亮、不显示数字也要能看（以前两者
     // 绑在一起，关掉数字连高亮一起没了）。
@@ -1803,7 +1864,6 @@
     // 数字或亮框回退到实时文字和阴影时，仍各自还原绘图状态。
     const isolate = !clipped || ((wantGlow || showNum) && !glyphs) || (chord && style !== "glow" && !frameLayers);
     if (isolate) ctx.save();
-    ctx.globalAlpha = numCfg.alpha;   // 「序号透明度」：整层（光晕 + 数字）一起淡
     if (layout && !glyphs) {
       if (ctx.font !== layout.font) ctx.font = layout.font;
       ctx.textAlign = layout.align;
@@ -1818,58 +1878,49 @@
     if (chord) {
       // 同一批（一起按）的几个键共用一套呼吸时钟，所以整组同步。
       // 颜色按这一批所在位置的密度取：密的地方相邻两批在主色 / 副色之间交替。
-      const { stroke, glow, glowStep, ring1, ring2, fade1, fade2 } = pulseAt(frameGlowTime ?? glowNow());
+      const { phase, stroke, glow, glowStep, ring1, ring2, fade1, fade2 } = pulseAt(frameGlowTime ?? glowNow());
       // 「光晕透明度」只乘在这一层上：光晕、波纹、数字的霓虹描边都跟着它淡，
       // 0 的时候就只剩下面那圈白色数字（形状 / 半径都不变，只改不透明度）。
       if (wantGlow) {
         const { size, glowSize } = layout;
         const gx = rect.x + layout.gx, gy = rect.y + layout.gy;
-        // 1) 数字背后的大团光晕：半径按格子尺寸算，正好在格子边缘淡到 0。
-        // 呼吸相位按 1/16 量化（60fps 下 560ms 一个周期 ≈ 34 帧，16 档 = 每档 2 帧）：
-        // 贴图必须是「纯函数(这个 key)」，半径 / 色标都用量化后的值算，否则同一个 key
-        // 会被先遇到的那一帧烘焙掉。量化误差上界：色标 alpha ±0.03、半径 ±0.4%
-        // （0.12·glowSize/32）—— 在一团本来就模糊的径向渐变上看不出差。
-        const glowQ = glowStep / 16;
-        const haloR = glowSize * (0.72 + 0.12 * glowQ);
-        // 光晕形状只由（格子尺寸 / 呼吸相位）决定，颜色只由配色对决定，一帧里所有
-        // 同押共用同一个相位 —— 所以烘焙成贴图，帧内只 drawImage（见 paintHalo 上方）。
-        const halo = chordGlowSprite(rgb, glowSize, glowStep, haloR);
-        // 每颗 note 的贴图淡入淡出只体现在 globalAlpha 上（原来它是乘进每个色标的，
-        // 等效：贴图里存的色标已经含 glow 权重，这里再乘 numCfg.alpha × ga）
-        ctx.globalAlpha = numCfg.alpha * ga;
-        if (halo) {
-          const s = halo._cssSize;
-          ctx.drawImage(halo, gx - s / 2, gy - s / 2, s, s);
+        const aura = !recording && chordAuraSprite(rgb, layout, phase, glowStep, numberAlpha * numCfg.glowAlpha);
+        const alpha = numberAlpha * ga;
+        if (aura) {
+          const { span, sprite } = aura;
+          // 音符各自的淡出作用在合成贴图上，光晕与波纹重叠处会有轻微像素差。
+          ctx.globalAlpha = markerOpacity;
+          ctx.drawImage(sprite, gx - span / 2, gy - span / 2, span, span);
         } else {
-          if (!isolate) ctx.save();
-          paintHalo(ctx, gx, gy, glowSize, glowQ, haloR, rgb);   // 离屏画布不可用：照旧直接画
-          if (!isolate) ctx.restore();
+          const glowQ = glowStep / 16;
+          const haloR = glowSize * (0.72 + 0.12 * glowQ);
+          const halo = chordGlowSprite(rgb, glowSize, glowStep, haloR);
+          ctx.globalAlpha = alpha;
+          if (halo) {
+            const s = halo._cssSize;
+            ctx.drawImage(halo, gx - s / 2, gy - s / 2, s, s);
+          } else {
+            if (!isolate) ctx.save();
+            paintHalo(ctx, gx, gy, glowSize, glowQ, haloR, rgb);
+            if (!isolate) ctx.restore();
+          }
+          ctx.lineCap = "round";
+          ctx.strokeStyle = `rgb(${rgb})`;
+          ctx.lineWidth = Math.max(2.5, size * 0.1);
+          ctx.globalAlpha = alpha * fade1 * 0.85;
+          paintRing(ctx, gx, gy, glowSize * ring1);
+          ctx.globalAlpha = alpha * fade2 * 0.85;
+          paintRing(ctx, gx, gy, glowSize * ring2);
         }
-        ctx.globalAlpha = numCfg.alpha;
 
-        // 2) 两圈外扩光环（相位差半圈，看起来是连续往外推的波纹）
-        // 这里不烘焙贴图：半径逐帧连续变化，量化成贴图会让圆弧一跳一跳（1/16 档
-        // 就是一档 ~35ms、半径跳 ~1css px），达不到「外观完全不变」。而一条描边圆弧
-        // 本身很便宜（没有渐变要算），真正贵的是上面的径向渐变，所以只烘焙光晕。
-        ctx.lineCap = "round";
-        ctx.strokeStyle = `rgb(${rgb})`;
-        ctx.lineWidth = Math.max(2.5, size * 0.1);
-        ctx.globalAlpha = numCfg.alpha * ga * fade1 * 0.85;
-        paintRing(ctx, gx, gy, glowSize * ring1);
-        ctx.globalAlpha = numCfg.alpha * ga * fade2 * 0.85;
-        paintRing(ctx, gx, gy, glowSize * ring2);
-        ctx.globalAlpha = numCfg.alpha;   // 别把「序号透明度」冲掉
-
-        // 3) 数字的霓虹描边：字形已缓存，只改每层的呼吸透明度。
+        // 数字的霓虹描边：字形已缓存，只改每层的呼吸透明度。
         if (glyphs) {
-          ctx.globalAlpha = numCfg.alpha * ga * (0.5 + 0.5 * glow);
+          ctx.globalAlpha = alpha * (0.5 + 0.5 * glow);
           drawGlyphLayer(glyphs.glowOuter, x, y);
-          ctx.globalAlpha = numCfg.alpha * ga * (0.35 + 0.65 * stroke);
+          ctx.globalAlpha = alpha * (0.35 + 0.65 * stroke);
           drawGlyphLayer(glyphs.glowInner, x, y);
         } else {
-          const lw = Math.max(3.5, rect.w * 0.085);
-          const fi = inset + lw * 0.5 + 1;
-          const radius = Math.max(5, rect.w * 0.14);
+          ctx.globalAlpha = numberAlpha;
           ctx.lineJoin = "round";
           ctx.shadowColor = `rgba(${rgb}, ${0.95 * ga})`;
           ctx.shadowBlur = size * (0.6 + 0.65 * glow);
@@ -1877,27 +1928,28 @@
           ctx.strokeStyle = `rgba(${rgb}, ${(0.5 + 0.5 * glow) * ga})`;
           ctx.strokeText(text, x, y);
           ctx.shadowBlur = size * 0.35 * stroke;
-          ctx.globalAlpha = numCfg.alpha * ga * (0.35 + 0.65 * stroke);
+          ctx.globalAlpha = alpha * (0.35 + 0.65 * stroke);
           ctx.lineWidth = Math.max(3, size * 0.2);
           ctx.strokeStyle = `rgb(${rgb})`;
           ctx.strokeText(text, x, y);
+          ctx.shadowBlur = 0;
         }
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = numCfg.alpha;
       }
 
       if (style !== "glow") {
         // 加粗面板框：沿这一格的内圈描一圈同色的亮框，一起呼吸。
         // 框心往里让 lw/2，整条框都落在裁剪区里（不会被裁成半个边）。
+        ctx.globalAlpha = numberAlpha * ga * (0.5 + 0.5 * glow);
         if (frameLayers) {
           const left = rect.x - frameLayers.offsetX;
           const top = rect.y - frameLayers.offsetY;
-          ctx.globalAlpha = numCfg.alpha * ga * (0.5 + 0.5 * glow);
           ctx.drawImage(frameLayers.sprite,
             left, top, frameLayers.w, frameLayers.h);
         } else {
+          const lw = Math.max(3.5, rect.w * 0.085);
+          const fi = inset + lw * 0.5 + 1;
+          const radius = Math.max(5, rect.w * 0.14);
           ctx.lineJoin = "round";
-          ctx.globalAlpha = numCfg.alpha * ga * (0.5 + 0.5 * glow);
           ctx.shadowColor = `rgba(${rgb}, ${0.85 * ga})`;
           ctx.shadowBlur = lw * 1.6;
           ctx.lineWidth = lw;
@@ -1909,14 +1961,13 @@
           ctx.stroke();
           ctx.shadowBlur = 0;
         }
-        ctx.globalAlpha = numCfg.alpha;
       }
     }
 
     if (showNum) {
+      ctx.globalAlpha = numberAlpha;
       // 数字本体：永远画在最上面（压在同押高亮上），深浅色都带对比描边
       if (glyphs) {
-        ctx.globalAlpha = numCfg.alpha;
         drawGlyphLayer(glyphs.solid, x, y);
       } else {
         ctx.lineWidth = Math.max(2, layout.size * 0.14);
@@ -2230,7 +2281,7 @@
     holdRoutes.fill(undefined);holdRouteRects=null;
     holdSource=null;holdNotes=[];holdEndBlocks=[];
     numberCacheNotes=null;numberCache=null;
-    chordGlowSprites.clear();glyphLayers.clear();clearChordFrameCache();
+    chordGlowSprites.clear();clearChordAuraCache();glyphLayers.clear();clearChordFrameCache();
     vSprites.clear();beamGradients.clear();
   }});
   // —— 跨层可变状态 ——

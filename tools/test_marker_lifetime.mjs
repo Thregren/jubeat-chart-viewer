@@ -56,3 +56,25 @@ A.markerCfg.design={ma:24,h:new Proxy({1:16,3:16},{ownKeys(target){tierEnumerati
 assert.deepEqual(frameAt(1),{channel:'H3',frame:0});
 assert.deepEqual(frameAt(1.01),{channel:'H3',frame:1});
 assert.equal(tierEnumerations,1);
+
+// The same chord frame is resolved once per paint, and every pad still draws.
+// A subsequent paint must see the newly available image and updated opacity.
+A.markerCfg.design = { ma: 24, h: { 4: 16 } };
+A.state.padRects = [0, 100, 200, 300].map(x => ({ x, y: 0, w: 90, h: 90 }));
+A.state.notes = [0, 1, 2, 3].map(index => ({ t: 1, index, groupSize: 4 }));
+const requested = [];
+const painted = [];
+A.ctx.drawImage = (image, x) => painted.push({ image, x });
+let availableFrame = frames[15];
+w.testFrame = (channel, index) => {
+  requested.push([channel, index]);
+  return availableFrame;
+};
+assert.deepEqual(draw(1.02).map(item => item.opacity), Array(4).fill(6 / 255));
+assert.deepEqual(requested, [['H4', 2]]);
+assert.deepEqual(painted, [0, 100, 200, 300].map(x => ({ image: frames[15], x })));
+requested.length = painted.length = 0;
+availableFrame = frames[2];
+assert.deepEqual(draw(1.02).map(item => item.opacity), Array(4).fill(1));
+assert.deepEqual(requested, [['H4', 2]]);
+assert.deepEqual(painted, [0, 100, 200, 300].map(x => ({ image: frames[2], x })));

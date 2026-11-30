@@ -99,23 +99,41 @@
   const frameDownloads = new window.JubeatRuntime.Semaphore(6);
   const FRAME_CACHE_LIMIT = 256;
   const FRAME_CACHE_BYTES = 48 * 1024 * 1024;
+  const INACTIVE_FRAME_BYTES = 4 * 1024 * 1024;
   let pendingDesign = null;
   let reservedFrameBytes = 0;
 
+  const framePrefixes = new WeakMap();
+  function designFramePrefix(design) {
+    if (!design) return null;
+    let prefix = framePrefixes.get(design);
+    if (!prefix) framePrefixes.set(design, prefix = markerUrl(design.dir + "/"));
+    return prefix;
+  }
+
   function pinnedFrame(url) {
-    return [markerCfg.design, pendingDesign].some((d) => d && url.startsWith(markerUrl(d.dir + "/")));
+    const current = designFramePrefix(markerCfg.design);
+    const pending = designFramePrefix(pendingDesign);
+    return (current && url.startsWith(current)) || (pending && url.startsWith(pending));
   }
 
   function trimFrameCache(reserve = 0) {
-    let bytes=0;for(const img of markerCfg.images.values())bytes+=img._ownedBytes || (img.naturalWidth||0)*(img.naturalHeight||0)*4;
+    let bytes = 0, inactiveBytes = 0;
     for (const [url, img] of markerCfg.images) {
-      if (markerCfg.images.size <= FRAME_CACHE_LIMIT && bytes+reserve<=FRAME_CACHE_BYTES) break;
+      const size = img._ownedBytes || 0;
+      bytes += size;
+      if (!pinnedFrame(url)) inactiveBytes += size;
+    }
+    for (const [url, img] of markerCfg.images) {
+      if (markerCfg.images.size <= FRAME_CACHE_LIMIT && bytes + reserve <= FRAME_CACHE_BYTES
+        && inactiveBytes <= INACTIVE_FRAME_BYTES) break;
       if (!img._settled || pinnedFrame(url)) continue;
       markerCfg.images.delete(url);
       img._abort?.abort();img._source?.close?.();
       for(const frame of img._frames?.values() || [])frame.close?.();
       for(const [key,view] of atlasViews)if(view._parent===img)atlasViews.delete(key);
-      bytes-=img._ownedBytes || (img.naturalWidth||0)*(img.naturalHeight||0)*4;
+      bytes -= img._ownedBytes || 0;
+      inactiveBytes -= img._ownedBytes || 0;
       for (const [key, old] of lastDrawn) if (old === img || old?._parent===img) lastDrawn.delete(key);
     }
   }
@@ -176,9 +194,15 @@
         const bytes=await window.JubeatRuntime.readBytes(response,4*1024*1024);
         assertCurrent();
         const dimensions=window.JubeatRuntime.pngSize(bytes);
-        const entries=[...atlasFrames].filter(([,metadata])=>metadata.file===url);
         const sheetBytes=dimensions.width*dimensions.height*4;
-        const frameBytes=entries.reduce((sum,[,entry])=>sum+entry.rect[2]*entry.rect[3]*4,0);
+        const atlas = atlasSheets.get(url);
+        if (atlas && (atlas.width !== dimensions.width || atlas.height !== dimensions.height)) {
+          throw Error('Marker 图集尺寸与清单不符');
+        }
+        // 紧凑图集直接用源矩形绘制，省掉逐帧裁切和解码峰值的第二份像素。
+        // 空隙超过 20% 时仍保留独立帧。录制也继续使用独立帧以保持原采样。
+        const cropAtlas = atlas && (recording || atlas.frameBytes < sheetBytes * 0.8);
+        const frameBytes = cropAtlas ? atlas.frameBytes : 0;
         reserved=sheetBytes+frameBytes;
         trimFrameCache(reserved+reservedFrameBytes);
         const used=[...markerCfg.images.values()].reduce((sum,image)=>sum+(image._ownedBytes || image.naturalWidth*image.naturalHeight*4),0);
@@ -187,9 +211,9 @@
         const blob = new Blob([bytes], {type:'image/png'});
         source = window.createImageBitmap
           ? await window.createImageBitmap(blob) : await decodeNativePng(blob, src, abort.signal);
-        for(const [key,metadata] of entries) {
+        for(const [key,rect] of cropAtlas ? atlas.frames : []) {
           assertCurrent();
-          const [x,y,w,h]=metadata.rect;
+          const [x,y,w,h]=rect;
           if(window.createImageBitmap)crops.set(key,await window.createImageBitmap(source,x,y,w,h));
           else {
             const frame=document.createElement('canvas');frame.width=w;frame.height=h;
@@ -210,10 +234,10 @@
     }).catch(()=>{});
   }
 
-  const atlasFrames=new Map(),atlasViews=new Map();
+  const atlasFrames=new Map(),atlasViews=new Map(),atlasSheets=new Map();
   function atlasView(url, metadata) {
-    const parent=frameImage(metadata.file);
     let view=atlasViews.get(url);
+    const parent=markerCfg.images.get(metadata.file) || frameImage(metadata.file);
     if((parent._settled&&parent._tries>=FRAME_RETRIES&&!resourceReady(parent))
       ||(parent._frames?.size&&!parent._frames.has(url)))return frameImage(url,false);
     if(view?._parent===parent)return view;
@@ -355,11 +379,19 @@
       // 直接 res.json() 只会抛一句 "Unexpected token '<'"，看不出真正的原因。
       if (!res.ok) throw new Error(`marker 清单读取失败（${res.status}）`);
       const data = window.JubeatRuntime.validateMarkers(await window.JubeatRuntime.readJSON(res));
-      atlasFrames.clear();atlasViews.clear();
+      atlasFrames.clear();atlasViews.clear();atlasSheets.clear();
       for(const design of data.designs) {
         highestTier(design.h);
         for(const [channel,atlas] of Object.entries(design.atlases || {})) {
-          atlas.rects.forEach((rect,i)=>atlasFrames.set(frameUrl(design,channel,i),{file:markerUrl(atlas.file),rect}));
+          const file = markerUrl(atlas.file);
+          const sheet = atlasSheets.get(file) || { width: atlas.width, height: atlas.height, frames: [], frameBytes: 0 };
+          atlasSheets.set(file, sheet);
+          atlas.rects.forEach((rect, i) => {
+            const key = frameUrl(design, channel, i);
+            atlasFrames.set(key, { file, rect });
+            sheet.frames.push([key, rect]);
+            sheet.frameBytes += rect[2] * rect[3] * 4;
+          });
         }
       }
       if (data.error) throw new Error(String(data.error));
@@ -461,6 +493,7 @@
     const token = ++selectToken;
     if (!design) {
       markerCfg.design = null;
+      trimFrameCache();
       setMarkerBusy(false);
       repaintSoon();
       return;
@@ -538,10 +571,21 @@
       return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height };
     });
     const previous = state.padRects;
-    if (previous?.length !== rects.length || rects.some((r, i) => {
-      const old = previous[i];
-      return !old || r.x !== old.x || r.y !== old.y || r.w !== old.w || r.h !== old.h;
-    })) state.padRects = rects;
+    const resizedPads = previous?.length !== rects.length
+      || rects.some((r, i) => r.w !== previous[i]?.w || r.h !== previous[i]?.h);
+    const rasterDpr = canvasW > 0 ? canvas.width / canvasW : 1;
+    if (resizedPads || chordFrameDpr !== rasterDpr) {
+      chordFrameDpr = rasterDpr;
+      clearChordFrameCache();
+      if (!recording) {
+        glyphLayers.clear();
+        chordGlowSprites.clear();
+        vSprites.clear();
+      }
+    }
+    if (resizedPads || rects.some((r, i) => r.x !== previous[i].x || r.y !== previous[i].y)) {
+      state.padRects = rects;
+    }
     A.requestPaint?.();
   }
 
@@ -633,20 +677,44 @@
 
   let holdSource = null;
   let holdNotes = [];
+  let holdEndBlocks = [];
+  const HOLDS_PER_BLOCK = 32;
   function chartHolds() {
     if (holdSource !== state.notes) {
       holdSource = state.notes;
       holdNotes = state.notes.filter((note) => note.kind === "hold");
+      holdEndBlocks = new Float64Array(Math.ceil(holdNotes.length / HOLDS_PER_BLOCK));
+      holdEndBlocks.fill(-Infinity);
+      for (let i = 0; i < holdNotes.length; i++) {
+        const end = holdNotes[i].endT;
+        if (!Number.isFinite(end)) continue;
+        const block = Math.floor(i / HOLDS_PER_BLOCK);
+        holdEndBlocks[block] = Math.max(holdEndBlocks[block], end);
+      }
     }
     return holdNotes;
+  }
+
+  function* holdsInWindow(lo, hi, minEnd) {
+    const notes = chartHolds();
+    let i = Core.firstAtOrAfter(notes, lo);
+    while (i < notes.length && notes[i].t <= hi) {
+      const block = Math.floor(i / HOLDS_PER_BLOCK);
+      if (holdEndBlocks[block] < minEnd) {
+        i = (block + 1) * HOLDS_PER_BLOCK;
+        continue;
+      }
+      const note = notes[i++];
+      if (note.endT >= minEnd) yield note;
+    }
   }
 
   function* markerNotesInWindow(lo, hi, holdBack) {
     // Only holds can still be visible before the normal H animation window.
     // Yield historical holds first to preserve the original chronological order.
     if (holdBack > 0) {
-      for (const note of notesInWindow(lo - holdBack, lo, chartHolds())) {
-        if (note.t < lo && note.endT >= lo) yield note;
+      for (const note of holdsInWindow(lo - holdBack, lo, lo)) {
+        if (note.t < lo) yield note;
       }
     }
     yield* notesInWindow(lo, hi);
@@ -1046,8 +1114,8 @@
     const lo = chartT - maxHold - holdPre - 0.05;
     // 还没开始的长押也要提前 holdPre 亮起来，所以上界要往后放一个提前量
     const hi = chartT + holdPre + 0.05;
-    for (const n of notesInWindow(lo, hi, chartHolds())) {
-      if (n.endT == null) continue;
+    // 比最终的结束判定多保留少量余量，避免减法舍入跳过恰在边界的箭头。
+    for (const n of holdsInWindow(lo, hi, chartT - holdPost - 1e-7)) {
       if (chartT < n.t - holdPre || chartT > n.endT + holdPost) continue;
       const route = holdRoute(n);
       if (route) drawHoldArrow(n, route.g, chartT, route.frame);
@@ -1080,29 +1148,33 @@
   }
 
   /** 长押辅助倒计时独立于 marker 设计：选「无（仅面板灯）」时仍然显示。 */
-  function drawHoldCountdowns(chartT) {
+  function drawHoldCountdowns(chartT, collect = null) {
     if (!ctx || !els.longHoldCountdown?.checked || !state.padRects || state.padRects.length < 16) return;
     const maxHold = (state._parsed && state._parsed.maxHold) || 0;
-    for (const note of notesInWindow(chartT - maxHold - 0.01, chartT + 0.01, chartHolds())) {
+    for (const note of holdsInWindow(chartT - maxHold - 0.01, chartT + 0.01, chartT)) {
       if (!(note.t <= chartT && chartT < note.endT)) continue;
       const rect = state.padRects[note.index];
       if (!rect) continue;
-      const text = holdCountdownText(note, chartT);
-      const layout = holdCountdownLayout(rect, text);
-      const inset = Math.max(1, rect.w * 0.02);
-      ctx.save();
-      clipPadOverlay(rect, inset);
-      useFont(layout.size);
-      ctx.textAlign = layout.align;
-      ctx.textBaseline = layout.baseline;
-      ctx.lineJoin = "round";
-      ctx.lineWidth = Math.max(2, layout.size * 0.18);
-      ctx.strokeStyle = "rgba(16,18,24,0.88)";
-      ctx.fillStyle = "#ffe08a";
-      ctx.strokeText(text, layout.x, layout.y);
-      ctx.fillText(text, layout.x, layout.y);
-      ctx.restore();
+      if (collect) collect(note, rect);
+      else paintHoldCountdown(note, rect, chartT);
     }
+  }
+
+  function paintHoldCountdown(note, rect, chartT, clipped = false) {
+    const text = holdCountdownText(note, chartT);
+    const layout = holdCountdownLayout(rect, text);
+    ctx.save();
+    if (!clipped) clipPadOverlay(rect, Math.max(1, rect.w * 0.02));
+    useFont(layout.size);
+    ctx.textAlign = layout.align;
+    ctx.textBaseline = layout.baseline;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(2, layout.size * 0.18);
+    ctx.strokeStyle = "rgba(16,18,24,0.88)";
+    ctx.fillStyle = "#ffe08a";
+    ctx.strokeText(text, layout.x, layout.y);
+    ctx.fillText(text, layout.x, layout.y);
+    ctx.restore();
   }
 
   /** 把一张官方帧贴图铺满一个格子。
@@ -1287,6 +1359,27 @@
     return v === "frame" || v === "both" ? v : "glow";
   }
 
+  let lastOverlayStyle, lastOverlayPair, lastNumberColor, lastNumberMode, lastNumberScale, lastNumberCorner;
+  function refreshOverlayCaches() {
+    if (recording) return;
+    const style = chordStyle();
+    const pair = els.chordGlowPair?.value;
+    const { color, colorMode, scale, corner } = numCfg;
+    const styleChanged = style !== lastOverlayStyle;
+    const pairChanged = pair !== lastOverlayPair;
+    const layoutChanged = scale !== lastNumberScale || corner !== lastNumberCorner;
+    if (styleChanged || pairChanged || layoutChanged || color !== lastNumberColor || colorMode !== lastNumberMode) glyphLayers.clear();
+    if ((styleChanged && style === "frame") || pairChanged || layoutChanged) chordGlowSprites.clear();
+    if ((styleChanged && style === "glow") || pairChanged) clearChordFrameCache();
+    if (pairChanged) vSprites.clear();
+    lastOverlayStyle = style;
+    lastOverlayPair = pair;
+    lastNumberColor = color;
+    lastNumberMode = colorMode;
+    lastNumberScale = scale;
+    lastNumberCorner = corner;
+  }
+
   // 序号字形只随文字 / 字体 / 配色变化，呼吸却每帧都在变。把字形和描边预栅格化，
   // 每帧只调整 globalAlpha 后贴图；光晕和波纹仍是逐帧路径，动画观感不变。
   const glyphLayers = new Map();
@@ -1356,14 +1449,30 @@
     const bitmapW = Math.max(1, Math.round(cssW * dpr)), bitmapH = Math.max(1, Math.round(cssH * dpr));
     const stepX = cssW / bitmapW, stepY = cssH / bitmapH;
     const margin = 2;
-    const cropX = Math.max(0, Math.floor((anchorX - layout.x - margin) / stepX));
-    const cropY = Math.max(0, Math.floor((anchorY - layout.y - margin) / stepY));
-    const cropW = Math.min(bitmapW, Math.ceil((anchorX - layout.x + layout.padW + margin) / stepX)) - cropX;
-    const cropH = Math.min(bitmapH, Math.ceil((anchorY - layout.y + layout.padH + margin) / stepY)) - cropY;
-    // 逐帧录制用完整贴图，保留原始插值精度。
-    const crop = !recording && cropW > 0 && cropH > 0 && (cropW < bitmapW || cropH < bitmapH)
-      ? { x: cropX, y: cropY, w: cropW, h: cropH } : null;
-    const makeLayer = paint => makeGlyphLayer(cssW, cssH, dpr, paint, crop);
+    const makeLayer = (paint, solid = false) => {
+      let left = anchorX - layout.x - margin, top = anchorY - layout.y - margin;
+      let right = left + layout.padW + margin * 2, bottom = top + layout.padH + margin * 2;
+      // 实心字形没有阴影，缓存只留下墨迹、描边和采样余量。
+      if (solid && layout.ink) {
+        const [inkLeft, inkRight, inkAscent, inkDescent] = layout.ink;
+        const outline = Math.max(2, layout.size * 0.14) / 2 + margin;
+        left = Math.max(left, anchorX - inkLeft - outline);
+        top = Math.max(top, anchorY - inkAscent - outline);
+        right = Math.min(right, anchorX + inkRight + outline);
+        bottom = Math.min(bottom, anchorY + inkDescent + outline);
+      }
+      const x = Math.max(0, Math.floor(left / stepX));
+      const y = Math.max(0, Math.floor(top / stepY));
+      const w = Math.min(bitmapW, Math.ceil(right / stepX)) - x;
+      const h = Math.min(bitmapH, Math.ceil(bottom / stepY)) - y;
+      const crop = !recording && w > 0 && h > 0 && (w < bitmapW || h < bitmapH) ? { x, y, w, h } : null;
+      const sprite = makeGlyphLayer(cssW, cssH, dpr, paint, crop);
+      if (!sprite) return null;
+      return crop ? {
+        sprite, w: w * stepX, h: h * stepY,
+        offsetX: anchorX - x * stepX, offsetY: anchorY - y * stepY,
+      } : { sprite, w: cssW, h: cssH, offsetX: anchorX, offsetY: anchorY };
+    };
     const base = (target) => {
       target.font = layout.font;
       target.textAlign = layout.align;
@@ -1371,10 +1480,7 @@
       target.lineJoin = "round";
     };
 
-    const layers = cached || (crop ? {
-      w: cropW * stepX, h: cropH * stepY,
-      offsetX: anchorX - cropX * stepX, offsetY: anchorY - cropY * stepY,
-    } : { w: cssW, h: cssH, offsetX: anchorX, offsetY: anchorY });
+    const layers = cached || {};
     if (wantGlow) {
       layers.glowOuter ||= makeLayer((target) => {
         base(target);
@@ -1401,7 +1507,7 @@
         target.fillStyle = palette.fill;
         target.strokeText(text, anchorX, anchorY);
         target.fillText(text, anchorX, anchorY);
-      });
+      }, true);
     }
     if ((wantGlow && (!layers.glowOuter || !layers.glowInner)) || (wantSolid && !layers.solid)) return null;
     if (!cached && glyphLayers.size >= GLYPH_CACHE_LIMIT) {
@@ -1411,24 +1517,43 @@
     return layers;
   }
 
+  function drawGlyphLayer(layer, x, y) {
+    ctx.drawImage(layer.sprite, x - layer.offsetX, y - layer.offsetY, layer.w, layer.h);
+  }
+
   // 同押「加粗面板框」在默认设置下每帧都重画圆角路径和 shadowBlur。
-  // 框的静态部分只由格子尺寸、颜色和 DPR 决定；呼吸时改整体透明度即可。
-  // 亮边与阴影分成两层，才能分别复现原来的 alpha，而不是把整张图一起淡掉。
+  // 按格子尺寸、颜色、DPR 和阴影强度缓存亮边贴图；呼吸时只改整体透明度。
   const chordFrameLayers = new Map();
-  const CHORD_FRAME_CACHE_LIMIT = 24;
+  const CHORD_FRAME_CACHE_LIMIT = 64;
+  const CHORD_FRAME_CACHE_BYTES = 16 * 1024 * 1024;
+  let chordFrameBytes = 0;
   let chordFrameDpr = 0;
 
-  function chordFrameLayer(rect, rgb, inset, lw, fi, radius, ga) {
+  function clearChordFrameCache() {
+    chordFrameLayers.clear();
+    chordFrameBytes = 0;
+  }
+
+  function chordFrameLayer(rect, rgb, ga) {
     const dpr = canvasW > 0 ? canvas.width / canvasW : 1;
     if (chordFrameDpr !== dpr) {
       chordFrameDpr = dpr;
-      chordFrameLayers.clear();
+      clearChordFrameCache();
     }
     // 阴影的相对强度会随「光晕透明度」变化。按 0.05 分档烘焙，观感差别不可见，
     // 却能避免浏览器的渐隐帧把缓存冲掉。
     const shadowGa = Math.round(ga * 20) / 20;
-    const key = `${rgb}|${rect.w.toFixed(2)}|${rect.h.toFixed(2)}|${inset.toFixed(2)}`
-      + `|${lw.toFixed(2)}|${fi.toFixed(2)}|${radius.toFixed(2)}|${shadowGa}|${dpr}`;
+    // CSS 网格分配小数像素时，相邻格的宽高可能相差 1/64px。
+    // 把缓存尺寸归并到 1/16 CSS px，格子能共享贴图，裁切仍使用实际尺寸。
+    const w = recording ? rect.w : Math.round(rect.w * 16) / 16;
+    const h = recording ? rect.h : Math.round(rect.h * 16) / 16;
+    const lw = Math.max(3.5, w * 0.085);
+    const inset = Math.max(1, w * 0.02);
+    const fi = inset + lw * 0.5 + 1;
+    const radius = Math.max(5, w * 0.14);
+    const key = recording
+      ? `${rgb}|${w.toFixed(2)}|${h.toFixed(2)}|${inset.toFixed(2)}|${lw.toFixed(2)}|${fi.toFixed(2)}|${radius.toFixed(2)}|${shadowGa}|${dpr}`
+      : `${rgb}|${w}|${h}|${shadowGa}`;
     const cached = chordFrameLayers.get(key);
     if (cached) {
       chordFrameLayers.delete(key);
@@ -1438,14 +1563,27 @@
 
     // 阴影最大约 2.6×线宽；左右再多留 1px 给抗锯齿。
     const pad = Math.ceil(lw * 2.7 + 1);
-    const cssW = Math.ceil(rect.w + pad * 2);
-    const cssH = Math.ceil(rect.h + pad * 2);
-    const offsetX = pad;
-    const offsetY = pad;
+    const cssW = Math.ceil(w + pad * 2);
+    const cssH = Math.ceil(h + pad * 2);
+    const pixelW = Math.max(1, Math.round(cssW * dpr));
+    const pixelH = Math.max(1, Math.round(cssH * dpr));
+    const stepX = cssW / pixelW, stepY = cssH / pixelH;
+    // 先在完整画布生成阴影，缓存只留下格子内可见的部分和插值余量。
+    // 录制保留整图，避免改变原有的插值坐标。
+    const margin = 2;
+    const x = Math.max(0, Math.floor((pad - margin) / stepX));
+    const y = Math.max(0, Math.floor((pad - margin) / stepY));
+    const crop = recording ? null : {
+      x, y,
+      w: Math.min(pixelW, Math.ceil((pad + w + margin) / stepX)) - x,
+      h: Math.min(pixelH, Math.ceil((pad + h + margin) / stepY)) - y,
+    };
+    const bytes = (crop?.w ?? pixelW) * (crop?.h ?? pixelH) * 4;
+    if (bytes > CHORD_FRAME_CACHE_BYTES) return null;
     const trace = (target) => {
       roundRectPath(target,
-        offsetX + fi, offsetY + fi,
-        rect.w - fi * 2, rect.h - fi * 2,
+        pad + fi, pad + fi,
+        w - fi * 2, h - fi * 2,
         radius);
     };
     const sprite = makeGlyphLayer(cssW, cssH, dpr, (target) => {
@@ -1460,14 +1598,24 @@
       target.shadowColor = "transparent";
       trace(target);
       target.stroke();
-    });
+    }, crop);
     if (!sprite) return null;
 
-    const layers = { sprite, w: cssW, h: cssH, offsetX, offsetY };
-    if (chordFrameLayers.size >= CHORD_FRAME_CACHE_LIMIT) {
-      chordFrameLayers.delete(chordFrameLayers.keys().next().value);
+    const layers = {
+      sprite, bytes,
+      w: crop ? crop.w * stepX : cssW,
+      h: crop ? crop.h * stepY : cssH,
+      offsetX: crop ? pad - crop.x * stepX : pad,
+      offsetY: crop ? pad - crop.y * stepY : pad,
+    };
+    while (chordFrameLayers.size >= CHORD_FRAME_CACHE_LIMIT
+      || chordFrameBytes + bytes > CHORD_FRAME_CACHE_BYTES) {
+      const oldest = chordFrameLayers.keys().next().value;
+      chordFrameBytes -= chordFrameLayers.get(oldest).bytes;
+      chordFrameLayers.delete(oldest);
     }
     chordFrameLayers.set(key, layers);
+    chordFrameBytes += bytes;
     return layers;
   }
 
@@ -1485,7 +1633,9 @@
 
   /** 把一段画法烘焙成小贴图；离屏 2D 不可用（老 WebView）时返回 null，调用方直接画。 */
   function chordGlowSprite(rgb, glowSize, glowStep, haloR) {
-    const dpr = canvasW > 0 ? canvas.width / canvasW : 1;
+    const canvasDpr = canvasW > 0 ? canvas.width / canvasW : 1;
+    // 径向渐变没有硬边，只降低光团的缓存分辨率。数字、描边、波纹仍按主画布分辨率绘制。
+    const dpr = recording ? canvasDpr : Math.min(canvasDpr, 1.25);
     if (chordGlowDpr !== dpr) {
       chordGlowDpr = dpr;
       chordGlowSprites.clear();
@@ -1571,7 +1721,16 @@
     let gx = rect.w / 2;
     let gy = rect.h / 2;
     ctx.font = font;
-    const textWidth = ctx.measureText(text).width;
+    const align = corner ? "right" : "center";
+    const baseline = corner ? "bottom" : "middle";
+    ctx.save();
+    ctx.textAlign = align;
+    ctx.textBaseline = baseline;
+    const metrics = ctx.measureText(text);
+    ctx.restore();
+    const textWidth = metrics.width;
+    const ink = [metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight,
+      metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent];
     if (corner) {
       glowSize = Math.max(9, size * 0.8);
       gx = x - textWidth / 2;
@@ -1589,9 +1748,9 @@
 
     const layout = {
       font, size, textWidth, x, y, gx, gy, glowSize, corner, padW: rect.w, padH: rect.h,
-      align: corner ? "right" : "center",
-      baseline: corner ? "bottom" : "middle",
+      align, baseline, ink: ink.every(Number.isFinite) ? ink : null,
     };
+    if (cache.layouts.size >= 512) cache.layouts.delete(cache.layouts.keys().next().value);
     cache.layouts.set(key, layout);
     return layout;
   }
@@ -1602,6 +1761,13 @@
       const fill = numColorHex(note);
       return { fill, outline: numOutline(fill) };
     }
+    if (!recording && numCfg.colorMode !== "rhythm") {
+      if (!cache.fixedPalette) {
+        const fill = normalizeHexColor(numCfg.color);
+        cache.fixedPalette = { fill, outline: numOutline(fill) };
+      }
+      return cache.fixedPalette;
+    }
     let palette = cache.colors.get(note);
     if (!palette) {
       const fill = numColorHex(note);
@@ -1611,29 +1777,35 @@
     return palette;
   }
 
-  function drawOrderNumber(note, rect, markerOpacity = 1, cache = orderNumberCache(), allowChord = true, allowNumber = true, frameGlowTime = null) {
-    if (!rect) return;
-    const text = String(note.seq || 0);
+  function drawOrderNumber(note, rect, markerOpacity = 1, cache = orderNumberCache(), allowChord = true, allowNumber = true, frameGlowTime = null, clipped = false) {
+    if (!rect || numCfg.alpha === 0) return;
     const showNum = allowNumber && !!(els.showNumbers && els.showNumbers.checked);
     // 同押高亮和「音符序号」是两个开关：只开高亮、不显示数字也要能看（以前两者
     // 绑在一起，关掉数字连高亮一起没了）。
-    const chord = allowChord && !A.mode?.suppressChords && markerOpacity > 0 && (note.groupSize || 1) > 1 && (!els.showChordGlow || els.showChordGlow.checked);
+    const chord = allowChord && numCfg.glowAlpha !== 0 && !A.mode?.suppressChords && markerOpacity > 0 && (note.groupSize || 1) > 1 && (!els.showChordGlow || els.showChordGlow.checked);
     if (!showNum && !chord) return;
-    const layout = numberLayout(rect, text, cache);
-    const { font, size, x: localX, y: localY, gx: localGx, gy: localGy, glowSize, corner } = layout;
-    const x = rect.x + localX;
-    const y = rect.y + localY;
-    const gx = rect.x + localGx;
-    const gy = rect.y + localGy;
-    const palette = numberPalette(note, cache);
     const rgb = chord ? glowRgb(note.glowSlot || 0) : "";
     const style = chord ? chordStyle() : "";
     const wantGlow = chord && style !== "frame";
-    const glyphs = (wantGlow || showNum) ? glyphLayerSet(text, layout, palette, wantGlow ? rgb : "", wantGlow, showNum) : null;
-    ctx.save();
+    let text, layout, x, y, palette, glyphs;
+    if (wantGlow || showNum) {
+      text = String(note.seq || 0);
+      layout = numberLayout(rect, text, cache);
+      x = rect.x + layout.x;
+      y = rect.y + layout.y;
+      palette = numberPalette(note, cache);
+      glyphs = glyphLayerSet(text, layout, palette, wantGlow ? rgb : "", wantGlow, showNum);
+    }
+    const inset = Math.max(1, rect.w * 0.02);
+    const ga = numCfg.glowAlpha * markerOpacity;
+    const frameLayers = chord && style !== "glow" ? chordFrameLayer(rect, rgb, ga) : null;
+    // 缓存贴图与波纹在格内共享状态。波纹每次都设置自己的笔宽、颜色与透明度；
+    // 数字或亮框回退到实时文字和阴影时，仍各自还原绘图状态。
+    const isolate = !clipped || ((wantGlow || showNum) && !glyphs) || (chord && style !== "glow" && !frameLayers);
+    if (isolate) ctx.save();
     ctx.globalAlpha = numCfg.alpha;   // 「序号透明度」：整层（光晕 + 数字）一起淡
-    if (!glyphs && (wantGlow || showNum)) {
-      if (ctx.font !== font) ctx.font = font;
+    if (layout && !glyphs) {
+      if (ctx.font !== layout.font) ctx.font = layout.font;
       ctx.textAlign = layout.align;
       ctx.textBaseline = layout.baseline;
     }
@@ -1641,8 +1813,7 @@
     // 同押光晕 / 波纹的圆心与半径：跟着数字走。数字居中 = 格子中心；数字挪到右下角
     // 之后就缩到数字自己的中心（用户要的「光晕跟着序号走」，不再占满整格）。
     // 光晕 / 数字一律裁剪在这格 marker 的范围内：光晕不许溢出到相邻格子
-    const inset = Math.max(1, rect.w * 0.02);
-    clipPadOverlay(rect, inset);
+    if (!clipped) clipPadOverlay(rect, inset);
 
     if (chord) {
       // 同一批（一起按）的几个键共用一套呼吸时钟，所以整组同步。
@@ -1650,8 +1821,9 @@
       const { stroke, glow, glowStep, ring1, ring2, fade1, fade2 } = pulseAt(frameGlowTime ?? glowNow());
       // 「光晕透明度」只乘在这一层上：光晕、波纹、数字的霓虹描边都跟着它淡，
       // 0 的时候就只剩下面那圈白色数字（形状 / 半径都不变，只改不透明度）。
-      const ga = numCfg.glowAlpha * markerOpacity;
       if (wantGlow) {
+        const { size, glowSize } = layout;
+        const gx = rect.x + layout.gx, gy = rect.y + layout.gy;
         // 1) 数字背后的大团光晕：半径按格子尺寸算，正好在格子边缘淡到 0。
         // 呼吸相位按 1/16 量化（60fps 下 560ms 一个周期 ≈ 34 帧，16 档 = 每档 2 帧）：
         // 贴图必须是「纯函数(这个 key)」，半径 / 色标都用量化后的值算，否则同一个 key
@@ -1669,7 +1841,9 @@
           const s = halo._cssSize;
           ctx.drawImage(halo, gx - s / 2, gy - s / 2, s, s);
         } else {
+          if (!isolate) ctx.save();
           paintHalo(ctx, gx, gy, glowSize, glowQ, haloR, rgb);   // 离屏画布不可用：照旧直接画
+          if (!isolate) ctx.restore();
         }
         ctx.globalAlpha = numCfg.alpha;
 
@@ -1688,13 +1862,14 @@
 
         // 3) 数字的霓虹描边：字形已缓存，只改每层的呼吸透明度。
         if (glyphs) {
-          const left = x - glyphs.offsetX;
-          const top = y - glyphs.offsetY;
           ctx.globalAlpha = numCfg.alpha * ga * (0.5 + 0.5 * glow);
-          ctx.drawImage(glyphs.glowOuter, left, top, glyphs.w, glyphs.h);
+          drawGlyphLayer(glyphs.glowOuter, x, y);
           ctx.globalAlpha = numCfg.alpha * ga * (0.35 + 0.65 * stroke);
-          ctx.drawImage(glyphs.glowInner, left, top, glyphs.w, glyphs.h);
+          drawGlyphLayer(glyphs.glowInner, x, y);
         } else {
+          const lw = Math.max(3.5, rect.w * 0.085);
+          const fi = inset + lw * 0.5 + 1;
+          const radius = Math.max(5, rect.w * 0.14);
           ctx.lineJoin = "round";
           ctx.shadowColor = `rgba(${rgb}, ${0.95 * ga})`;
           ctx.shadowBlur = size * (0.6 + 0.65 * glow);
@@ -1714,10 +1889,6 @@
       if (style !== "glow") {
         // 加粗面板框：沿这一格的内圈描一圈同色的亮框，一起呼吸。
         // 框心往里让 lw/2，整条框都落在裁剪区里（不会被裁成半个边）。
-        const lw = Math.max(3.5, rect.w * 0.085);
-        const fi = inset + lw * 0.5 + 1;
-        const radius = Math.max(5, rect.w * 0.14);
-        const frameLayers = chordFrameLayer(rect, rgb, inset, lw, fi, radius, ga);
         if (frameLayers) {
           const left = rect.x - frameLayers.offsetX;
           const top = rect.y - frameLayers.offsetY;
@@ -1746,16 +1917,16 @@
       // 数字本体：永远画在最上面（压在同押高亮上），深浅色都带对比描边
       if (glyphs) {
         ctx.globalAlpha = numCfg.alpha;
-        ctx.drawImage(glyphs.solid, x - glyphs.offsetX, y - glyphs.offsetY, glyphs.w, glyphs.h);
+        drawGlyphLayer(glyphs.solid, x, y);
       } else {
-        ctx.lineWidth = Math.max(2, size * 0.14);
+        ctx.lineWidth = Math.max(2, layout.size * 0.14);
         ctx.strokeStyle = palette.outline;
         ctx.fillStyle = palette.fill;
         ctx.strokeText(text, x, y);
         ctx.fillText(text, x, y);
       }
     }
-    ctx.restore();
+    if (isolate) ctx.restore();
   }
 
   /**
@@ -1782,6 +1953,65 @@
   const frames = [];
   let frameCount = 0;
 
+  const overlayBuckets = Array.from({ length: 16 }, () => ({ rect: null, holds: [], orders: [] }));
+  const activeOverlayBuckets = [];
+
+  function overlayBucket(index, rect) {
+    const bucket = overlayBuckets[index];
+    if (!bucket.holds.length && !bucket.orders.length) {
+      bucket.rect = rect;
+      activeOverlayBuckets.push(bucket);
+    }
+    return bucket;
+  }
+
+  function collectHoldCountdown(note, rect) {
+    overlayBucket(note.index, rect).holds.push(note);
+  }
+
+  function drawMarkerOverlays(chartT) {
+    const cache = numberCount ? orderNumberCache() : null;
+    let frameGlowTime = null;
+    // 录制保留逐层裁切和全局绘制顺序，以免共享裁切改变边缘像素。
+    if (recording || (numberCount <= 1 && !els.longHoldCountdown?.checked)) {
+      drawHoldCountdowns(chartT);
+      for (let i = 0; i < numberCount; i++) {
+        const [note, rect, opacity, allowChord, allowNumber] = numbers[i];
+        if (allowChord && opacity > 0) frameGlowTime ??= glowNow();
+        drawOrderNumber(note, rect, opacity, cache, allowChord, allowNumber, frameGlowTime);
+      }
+      return;
+    }
+
+    drawHoldCountdowns(chartT, collectHoldCountdown);
+    for (let i = 0; i < numberCount; i++) {
+      const slot = numbers[i];
+      const [note, rect, opacity, allowChord, allowNumber] = slot;
+      if (!allowNumber && !(allowChord && opacity > 0)) continue;
+      overlayBucket(note.index, rect).orders.push(slot);
+    }
+
+    // 裁切后的格子互不重叠。格内仍先画倒计时，再按原音符顺序画覆盖层，
+    // 实时文字和阴影仍各自还原绘图状态，纯贴图共用格子的外层状态。
+    for (const bucket of activeOverlayBuckets) {
+      const { rect, holds, orders } = bucket;
+      const clipped = holds.length + orders.length > 1;
+      if (clipped) {
+        ctx.save();
+        clipPadOverlay(rect, Math.max(1, rect.w * 0.02));
+      }
+      for (const note of holds) paintHoldCountdown(note, rect, chartT, clipped);
+      for (const [note, , opacity, allowChord, allowNumber] of orders) {
+        if (allowChord && opacity > 0) frameGlowTime ??= glowNow();
+        drawOrderNumber(note, rect, opacity, cache, allowChord, allowNumber, frameGlowTime, clipped);
+      }
+      if (clipped) ctx.restore();
+      holds.length = orders.length = 0;
+      bucket.rect = null;
+    }
+    activeOverlayBuckets.length = 0;
+  }
+
   function numberSlot(i) {
     return numbers[i] || (numbers[i] = [null, null, 0, false, false]);
   }
@@ -1793,20 +2023,22 @@
   function drawMarkers(chartT) {
     if(A.mode?.ownsFrame&&A.mode.draw?.(chartT))return;
     if (!ctx) return;
+    refreshOverlayCaches();
     ctx.clearRect(0, 0, canvasW, canvasH);
     drawComboOverlay(state.combo);     // 连击在 marker 下面：marker 会压住它（和游戏一致）
     // 长押（官方「会移动的箭头」）画在 marker 下面：它不属于任何一张 marker 素材，
     // 就算设成「无（仅面板灯）」也要画，所以放在 design 的早退之前。
     drawHoldArrows(chartT);
 
+    numberCount = 0;
     const design = markerCfg.design;
     if (!design || !state.notes.length) {
-      drawHoldCountdowns(chartT);
+      drawMarkerOverlays(chartT);
       return;
     }
     const tier = tierOf(design, 4);            // PERFECT 档；缺档自动回落最高可用档
     if (!tier) {
-      drawHoldCountdowns(chartT);
+      drawMarkerOverlays(chartT);
       return;
     }
     const maFrames = Math.max(1, Number(design.ma) || 0);
@@ -1825,13 +2057,15 @@
     const numLead = NUM_LEAD * animationRate;
     const numStart = els.numPerfectOnly?.checked ? -numLead : earlySec;
     const numTail = Math.max(0, lateSec - NUM_TAIL_TRIM * animationRate);
-    const showNumbers = !!els.showNumbers?.checked;
-    const showChords = !A.mode?.suppressChords && (!els.showChordGlow || els.showChordGlow.checked);
+    const showNumbers = numCfg.alpha !== 0 && !!els.showNumbers?.checked;
+    const showChords = numCfg.alpha !== 0 && numCfg.glowAlpha !== 0
+      && !A.mode?.suppressChords && (!els.showChordGlow || els.showChordGlow.checked);
     const maxPerPad = Math.ceil(6 * Math.max(1, animationRate));
     const burstChannel = `H${tier}`;
+    let previousChannel, previousFrame;
+    let image, opacity;
     counts.fill(0);
     let padMask = 0;
-    numberCount = 0;
     frameCount = 0;
     // 序号（音符数字）先攒起来，等 marker 全部画完再统一盖上去 —— 和官方一样，
     // 数字是压在按键动画之上的覆盖层。挤在同一趟循环里先画的话，后面那些 marker
@@ -1883,8 +2117,13 @@
       }
 
       counts[n.index] = count + 1;
-      const image = frameForChannel(design, channel, frame, total);
-      const opacity = markerOpacity(image);
+      // 只复用本次绘制中相邻的同帧查询。换帧、换通道或重新绘制时照常走退帧逻辑。
+      if (channel !== previousChannel || frame !== previousFrame) {
+        image = frameForChannel(design, channel, frame, total);
+        opacity = markerOpacity(image);
+        previousChannel = channel;
+        previousFrame = frame;
+      }
       if (!opacity) continue;
       padMask |= 1 << n.index;
       const slot = frameSlot(frameCount++);
@@ -1895,14 +2134,7 @@
     }
 
     drawFrameImages(frames, frameCount, padMask);
-    drawHoldCountdowns(chartT);
-    const cache = numberCount ? orderNumberCache() : null;
-    let frameGlowTime = null;
-    for (let i = 0; i < numberCount; i++) {
-      const [n, rect, opacity, allowChord, allowNumber] = numbers[i];
-      if (allowChord && opacity > 0) frameGlowTime ??= glowNow();
-      drawOrderNumber(n, rect, opacity, cache, allowChord, allowNumber, frameGlowTime);
-    }
+    drawMarkerOverlays(chartT);
   }
 
   /** 首批落点预告：与同押 frame 共用颜色、粗细、内缩和圆角。 */
@@ -1993,10 +2225,13 @@
 
   A.services.register('markerResources',{dispose(){
     selectToken++;for(const img of markerCfg.images.values()){img._abort?.abort();img._source?.close?.();for(const frame of img._frames?.values() || [])frame.close?.();}
-    markerCfg.images.clear();atlasViews.clear();atlasFrames.clear();lastDrawn.clear();
+    markerCfg.images.clear();atlasViews.clear();atlasFrames.clear();atlasSheets.clear();lastDrawn.clear();
     markerClips.clear();
     holdRoutes.fill(undefined);holdRouteRects=null;
-    chordGlowSprites.clear();glyphLayers.clear();chordFrameLayers.clear();
+    holdSource=null;holdNotes=[];holdEndBlocks=[];
+    numberCacheNotes=null;numberCache=null;
+    chordGlowSprites.clear();glyphLayers.clear();clearChordFrameCache();
+    vSprites.clear();beamGradients.clear();
   }});
   // —— 跨层可变状态 ——
   // 这几个必须是活绑定：别的层读到的是「此刻的值」，不是加载那一刻的快照。

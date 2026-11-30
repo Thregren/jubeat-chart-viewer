@@ -12,7 +12,7 @@ test('all marker designs keep idle pads free of static backgrounds',()=>{
  const ctx=new Proxy({drawImage(){draws++;}},{get:(target,key)=>key in target?target[key]:()=>{}});
  const A={QUERY:new URLSearchParams(''),Core,services:{register(){}},els:{markerCanvas:{getContext:()=>ctx},rate:{value:'1'},markerNormalSpeed:{checked:true},showCombo:{checked:false}},
   state:{notes:[],padRects:Array.from({length:16},()=>({x:0,y:0,w:80,h:80}))},
-  markerCfg:{design:null,images:new Map(),frStatic:1},PATHS:{markersBase:'markers/'},encPath:String};
+  numCfg:{},markerCfg:{design:null,images:new Map(),frStatic:1},PATHS:{markersBase:'markers/'},encPath:String};
  vm.runInNewContext(source,{window:{JubeatApp:A,JubeatRuntime:{Semaphore:class{},markerRate:()=>1,markerTiming:runtime.markerTiming}}});
  assert.equal(manifest.designs.filter(d=>d.fr).length,7);
  for(const design of manifest.designs){

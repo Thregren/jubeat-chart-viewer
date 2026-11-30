@@ -4,15 +4,17 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const Core = createRequire(import.meta.url)('../jubeat_viewer/player/static/core.js');
+const Runtime = createRequire(import.meta.url)('../jubeat_viewer/player/static/runtime.js');
 
 const source = fs.readFileSync(
   new URL('../jubeat_viewer/player/static/app-marker.js', import.meta.url),
   'utf8',
 );
 
-function setup({ captureArrows = false } = {}) {
+function setup({ captureArrows = false, markerFrame = null, recording = false } = {}) {
   const text = [];
   const sprites = [];
+  let clips = 0;
   const gradient = () => ({ addColorStop() {} });
   const document = {
     createElement() {
@@ -38,7 +40,7 @@ function setup({ captureArrows = false } = {}) {
     lineTo() {},
     arcTo() {},
     closePath() {},
-    clip() {},
+    clip() { clips++; },
     measureText() { return { width: 20 }; },
     fillText(value, x, y) { text.push({ value: String(value), x, y, align: this.textAlign, baseline: this.textBaseline, fill: this.fillStyle, font: this.font }); },
     strokeText() {},
@@ -48,7 +50,7 @@ function setup({ captureArrows = false } = {}) {
     },
   });
   const A = {
-    QUERY: new URLSearchParams(''),
+    QUERY: new URLSearchParams(recording ? 'rec=1' : ''),
     Core,
     services: { register() {} },
     els: {
@@ -64,16 +66,20 @@ function setup({ captureArrows = false } = {}) {
       _parsed: { maxHold: 2.42 },
     },
     numCfg: { corner: true, scale: 1 },
-    markerCfg: { design: null },
+    markerCfg: { design: markerFrame && { ma: 24, h: { 4: 16 } } },
     normalizeHexColor: (value) => value || '#ffffff',
     GLOW_PAIRS: [{ main: '#abcdef', alt: '#123456' }],
     hexRgb: color => color.slice(1).match(/../g).map(channel => parseInt(channel, 16)).join(','),
   };
   const window = {
     JubeatApp: A,
-    JubeatRuntime: { Semaphore: class {} },
+    JubeatRuntime: { ...Runtime, Semaphore: class {} },
+    markerFrame,
   };
-  vm.runInNewContext(source, {
+  const markerSource = markerFrame
+    ? source.replace('frameForChannel(design, channel, frame, total);', 'window.markerFrame;')
+    : source;
+  vm.runInNewContext(markerSource, {
     window,
     console,
     location: { search: '' },
@@ -83,6 +89,7 @@ function setup({ captureArrows = false } = {}) {
   });
   const draw = (chartT) => {
     text.length = 0;
+    clips = 0;
     A.drawMarkers(chartT);
     return [...text];
   };
@@ -91,8 +98,21 @@ function setup({ captureArrows = false } = {}) {
     A.markerPrimitives.drawOrderNumber(note, A.state.padRects[note.index]);
     return [...text];
   };
-  return { A, draw, drawNumber, sprites };
+  return { A, draw, drawNumber, sprites, clips: () => clips };
 }
+
+test('same-pad countdown and numbers share one clip in playback', () => {
+  const markerFrame = { complete: true, naturalWidth: 96, naturalHeight: 96, _alpha: 1 };
+  for (const recording of [false, true]) {
+    const { A, draw, clips } = setup({ markerFrame, recording });
+    A.els.showNumbers.checked = true;
+    A.state.notes[0].seq = 1;
+    A.state.notes.push({ t: 1.01, index: 6, seq: 2 }, { t: 1.02, index: 5, seq: 3 });
+    const fills = draw(1.05).map(item => item.value);
+    assert.deepEqual(fills, recording ? ['2.4', '1', '2', '3'] : ['2.4', '1', '3', '2']);
+    assert.equal(clips(), recording ? 5 : 3);
+  }
+});
 
 test('the moving hold arrow keeps full-strength strokes before, at, and after the hit', () => {
   const { A, draw, sprites } = setup({ captureArrows: true });

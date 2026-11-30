@@ -14,7 +14,7 @@ const context = vm.createContext({state});
 // 这样测的仍然是「页面里真正跑的那份实现」，而不是测试里再抄一遍的替身。
 vm.runInContext(coreSource, context);
 vm.runInContext('globalThis.Core = globalThis.JubeatCore;', context);
-vm.runInContext(source.slice(start, end) + '\nglobalThis.windowNotes = notesInWindow; globalThis.markerWindow = markerNotesInWindow;', context);
+vm.runInContext(source.slice(start, end) + '\nglobalThis.windowNotes = notesInWindow; globalThis.markerWindow = markerNotesInWindow; globalThis.holdWindow = holdsInWindow;', context);
 const windowNotes = (lo, hi) => Array.from(context.windowNotes(lo, hi));
 
 test('marker window includes both endpoints and every simultaneous note', () => {
@@ -44,4 +44,17 @@ test('marker window retains historical holds, releases and equal-time ordering',
   // Selecting another chart must invalidate the hold index.
   state.notes = [{t: 0, kind: 'hold', endT: 10}, {t: 10, kind: 'tap'}];
   assert.deepEqual(Array.from(context.markerWindow(9, 10, 10)), state.notes);
+});
+
+test('hold windows skip blocks of expired holds and preserve inclusive boundaries', () => {
+  let reads = 0;
+  state.notes = Array.from({length: 1000}, (_, t) => ({
+    t, kind: 'hold', get endT() { reads++; return t === 3 ? 999 : t + 1; },
+  }));
+  const expected = [state.notes[3], state.notes[998], state.notes[999]];
+  assert.deepEqual(Array.from(context.holdWindow(0, 999, 999)), expected);
+  reads = 0;
+  assert.deepEqual(Array.from(context.holdWindow(0, 999, 999)), expected);
+  assert.ok(reads <= 64, `read ${reads} hold endpoints after indexing`);
+  assert.deepEqual(Array.from(context.holdWindow(4, 998, 999)), [state.notes[998]]);
 });

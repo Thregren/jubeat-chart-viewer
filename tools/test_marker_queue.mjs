@@ -35,15 +35,51 @@ test('rapid Marker changes discard skipped queue entries and can reload the same
 });
 
 const turn = () => new Promise(setImmediate);
+
+test('inactive designs stay within the decoded budget without evicting the current design', async () => {
+  const mip = 1024 * 1024;
+  const requested = [];
+  let closed = 0;
+  const designs = ['a', 'b', 'c'].map(id => ({id, dir:id, prefix:id, ma:4, h:{}}));
+  const images = new Map();
+  const A = {QUERY:new URLSearchParams(),Core,services:{register(){}},els:{markerSelect:{}},
+    state:{},markerCfg:{designs,design:null,images},PATHS:{markersBase:'markers/'},
+    encPath:String,STORAGE:{marker:'marker'},store(){},requestPaint(){}};
+  const window = {JubeatApp:A,JubeatRuntime:{...Runtime,
+    readBytes:async()=>new ArrayBuffer(24),pngSize:()=>({width:512,height:512})},
+    setTimeout:()=>0,createImageBitmap:async()=>({width:512,height:512,close(){closed++;}})};
+  vm.runInNewContext(source,{window,EventTarget,Event,AbortController,Blob,setTimeout:()=>0,clearTimeout(){},
+    fetch:async url=>{requested.push(url);return {ok:true};}});
+  const bytes = () => [...images.values()].reduce((sum,img)=>sum+img._ownedBytes,0);
+  for (const design of designs) {
+    A.selectMarker(design.id);
+    await turn();
+    assert.equal(A.markerCfg.design,design);
+    for (let i=0;i<4;i++) {
+      const url=A.markerPrimitives.frameUrl(design,'MA',i);
+      assert(A.markerPrimitives.ready(images.get(url)));
+    }
+  }
+  assert.equal(bytes(),8*mip);
+  assert.equal(closed,4);
+  A.selectMarker('');
+  assert.equal(bytes(),4*mip);
+  assert.equal(closed,8);
+  A.selectMarker('a');
+  await turn();
+  assert.equal(requested.filter(url=>url.startsWith('markers/a/')).length,8);
+  assert.equal(A.markerCfg.design,designs[0]);
+});
+
 const atlasPath = 'markers/atlas/sheet.png';
-function atlasFixture({createImageBitmap, Image, URL} = {}) {
+function atlasFixture({createImageBitmap, Image, URL, recording = false} = {}) {
   const requests = [], timers = new Map(), services = new Map();
   const frames = [[0,0,2,2,1], [2,0,2,2,1], [4,0,2,2,1]];
   const design = {id:'atlas',dir:'atlas',prefix:'atlas',name:'Atlas',ma:frames.length,h:{},
     atlases:{MA:{file:'atlas/sheet.png',width:6,height:2,rects:frames}}};
   let timerId = 0, canvasCrops = 0;
   const setTimer = (fn, ms) => { timers.set(++timerId, {fn, ms}); return timerId; };
-  const A = {QUERY:new URLSearchParams(),Core,services:{register(key,value){services.set(key,value);}},
+  const A = {QUERY:new URLSearchParams(recording ? 'rec=1' : ''),Core,services:{register(key,value){services.set(key,value);}},
     els:{markerSelect:{replaceChildren(){},appendChild(){}},markerHint:{}},state:{},
     markerCfg:{designs:[],design:null,images:new Map(),window:{}},PATHS:{markers:'manifest.json',markersBase:'markers/'},
     encPath:String,STORAGE:{marker:'marker'},store(){},requestPaint(){},el:()=>({}),DEFAULT_MARKER_DESIGN:'atlas'};
@@ -60,6 +96,7 @@ test('releasing an atlas during a crop closes the bitmap and skips remaining cro
   const closed = [];
   let resolveCrop, cropCalls = 0;
   const h = atlasFixture({
+    recording: true,
     createImageBitmap: (_input, ...rect) => {
       if (!rect.length) return Promise.resolve({width:6,height:2,close(){closed.push('sheet');}});
       cropCalls++;
@@ -83,6 +120,7 @@ test('an atlas releases its sheet after cropping and keeps its frames ready for 
   const closed = [];
   let sequence = 0;
   const h = atlasFixture({
+    recording: true,
     async createImageBitmap(_input, ...rect) {
       const name = rect.length ? `frame-${sequence++}` : 'sheet';
       return { name, width: rect.length ? 2 : 6, height: 2, close() { closed.push(name); } };
@@ -102,6 +140,28 @@ test('an atlas releases its sheet after cropping and keeps its frames ready for 
   }
   h.release();
   assert.deepEqual(closed, ['sheet','frame-0','frame-1','frame-2']);
+});
+
+test('playback decodes a compact atlas once and uses source rectangles', async () => {
+  let calls = 0, closed = 0;
+  const sheet = {width:6,height:2,close(){closed++;}};
+  const h = atlasFixture({async createImageBitmap(_input, ...rect) {
+    assert.deepEqual(rect, []);
+    calls++;
+    return sheet;
+  }});
+  const {A,design} = h;
+  await A.loadMarkers();
+  await A.markerCfg.images.get(atlasPath).decode();
+  assert.equal(calls, 1);
+  for (const [i, rect] of design.atlases.MA.rects.entries()) {
+    const frame = A.markerPrimitives.frameImage(A.markerPrimitives.frameUrl(design, 'MA', i));
+    assert(A.markerPrimitives.ready(frame));
+    assert.equal(frame._crop, rect);
+    assert.equal(frame._source, sheet);
+  }
+  h.release();
+  assert.equal(closed, 1);
 });
 
 test('native atlas decode reuses fetched bytes, revokes object URLs and handles CSP rejection', async () => {
@@ -137,6 +197,6 @@ test('native atlas decode reuses fetched bytes, revokes object URLs and handles 
     assert.deepEqual(revoked,['blob:atlas']);
     assert.equal(native.onload,null);
     assert.equal(native.onerror,null);
-    assert.equal(h.canvasCrops(),outcome==='load'||outcome==='blob blocked'?3:0);
+    assert.equal(h.canvasCrops(),0);
   }
 });

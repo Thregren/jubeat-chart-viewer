@@ -2,7 +2,7 @@
 
 用 4×4 面板、逐帧 Marker 和数字谱查看 jubeat 谱面。可以边听边看，按小节定位，或者把难以读懂的一段放慢并循环练习。
 
-**[打开在线查看器](https://ub.thregren.world/)** · **[试看《[E]》EXT 谱面](https://ub.thregren.world/share/576b9bc69d6639b1.html?chart=EXT)** · **[v0.7.25 源码](https://github.com/Thregren/jubeat-chart-viewer/tree/v0.7.25)** · **[离线客户端和完整曲库](#离线使用)**
+**[打开在线查看器](https://ub.thregren.world/)** · **[试看《[E]》EXT 谱面](https://ub.thregren.world/share/576b9bc69d6639b1.html?chart=EXT)** · **[v0.7.26 源码](https://github.com/Thregren/jubeat-chart-viewer/tree/v0.7.26)** · **[离线客户端和完整曲库](#离线使用)**
 
 ## 开始看谱
 
@@ -62,13 +62,14 @@ iPhone、iPad 和 Android 可通过浏览器的「添加到主屏幕」或「安
 
 ## 最近更新
 
+- v0.7.26 减少 Marker 解码和特效缓存的内存占用，并降低密集谱面的绘制开销。
 - v0.7.25 的数字谱使用较简洁的拍内网格，连续空位按格数显示。密集节奏、同押和长押保留原本的播放时序。
 - v0.7.23 将官方 Marker 贴图统一缩至 96×96，降低播放时解码和绘制的开销。
 - 数字谱亮框使用独立画布，只在亮灭状态或滚动位置变化时更新可见键位，减少密集谱面播放时的重绘。
 - 连续播放换节时，当前小节短距离滑到顶部，曲尾最后一节也能对齐。暂停保留当前亮框，方便逐帧对照。
 - 数字谱底部的左右按钮更矮，长按时会阻止文字选中。曲库版本选择器显示歌曲数，谱面筛选文字简化为「长押」和「非长押」。
 
-现成安装包见上方离线下载。[v0.7.23 发布说明](docs/release-v0.7.23.md) · [v0.7.22 发布说明](docs/release-v0.7.22.md) · [历次发行](https://github.com/Thregren/jubeat-chart-viewer/releases)
+现成安装包见上方离线下载。[v0.7.26 发布说明](docs/release-v0.7.26.md) · [v0.7.23 发布说明](docs/release-v0.7.23.md) · [历次发行](https://github.com/Thregren/jubeat-chart-viewer/releases)
 
 ## 本地开发与部署
 

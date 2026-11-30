@@ -93,6 +93,7 @@
       `BPM ${bpm}`,
       "",
       "每条节奏横栏为一拍，括号标出不足一拍的长度。@ 后为该拍内的拍数偏移。",
+      "－表示一个空格，－×N 表示连续 N 个空格。",
     ];
     if (memo.barlineSource === "four-beat") lines.push("小节线按每四拍划分。");
     for (const measure of memo.measures) {
@@ -179,8 +180,11 @@
       const length = row.length === 1 ? "" : `（${Number(row.length.toFixed(6))} 拍）`;
       line.append(element("span", "memo-beat-number", `${index + 1}${length}`));
       const slots = element("div", "memo-beat-slots");
-      for (const slot of row.slots || row.offsets.map(o => `${o.label}@${Number(o.beat.toFixed(6))}`)) {
-        slots.append(element("span", slot ? "memo-slot memo-slot-hit" : "memo-slot", slot ?? "－"));
+      for (const token of Memo.rhythmTokens(row)) {
+        const rest = typeof token === "number";
+        const slot = element("span", rest ? "memo-slot" : "memo-slot memo-slot-hit", Memo.formatRhythmToken(token));
+        if (rest) slot.title = `空 ${token} 格`;
+        slots.append(slot);
       }
       line.append(slots);
       rhythm.append(line);

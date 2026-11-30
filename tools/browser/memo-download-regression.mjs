@@ -83,9 +83,11 @@ try {
   const [bscName, bsc] = await download();
   assert.equal(bscName, '数字谱 _ テスト - BSC.txt');
   assert.match(bsc, /BSC 4\nBPM 120/);
-  assert.match(bsc, /\|①②－－－－\|/);
+  assert.match(bsc, /\|①②－×4\|/);
+  assert.match(bsc, /－×N 表示连续 N 个空格/);
   assert.match(bsc, /\(0.5 拍\)/);
-  assert.equal(await page.locator('.memo-measure .memo-beat-slots').first().textContent(), '①②－－－－');
+  assert.equal(await page.locator('.memo-measure .memo-beat-slots').first().textContent(), '①②－×4');
+  assert.equal(await page.locator('.memo-measure .memo-beat-slots').first().locator('[title="空 4 格"]').count(), 1);
 
   await page.getByRole('tab', { name: 'EXT10' }).click();
   await page.waitForFunction(() => !document.getElementById('btnDownloadMemo').disabled);

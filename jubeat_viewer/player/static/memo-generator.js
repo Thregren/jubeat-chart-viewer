@@ -8,7 +8,12 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (Core) {
   "use strict";
 
-  const DIVISIONS = [4, 6, 8, 12, 16, 24, 32, 48];
+  const STANDARD_DIVISIONS = [4, 6, 8, 12];
+  const COMMON_DIVISIONS = [1, 2, 3, ...STANDARD_DIVISIONS];
+  const DENSE_DIVISIONS = [16, 24, 32, 48];
+  const BARLINE_DIVISIONS = [...STANDARD_DIVISIONS, ...DENSE_DIVISIONS];
+  const TRANSCRIPTION_GRID_SECONDS = 0.015;
+  const TRANSCRIPTION_GRID_BEATS = 1 / 24;
   const EPS = 1e-8;
   const MAX_BEATS = 100000;
 
@@ -145,7 +150,7 @@
           const seconds = e.tick / arcade.rate;
           const beat = clock.secToBeat(seconds) - origin;
           // Retain meter changes and pickup bars. Only remove the EVE tick rounding.
-          for (const division of DIVISIONS) {
+          for (const division of BARLINE_DIVISIONS) {
             const rounded = Math.round(beat * division) / division;
             if (Math.abs(clock.beatToSec(origin + rounded) - seconds) <= tolerance + EPS) return rounded;
           }
@@ -169,33 +174,54 @@
     return { starts, source };
   }
 
-  function rhythmRow(start, end, groups, clock, origin, tolerance) {
-    const length = end - start;
-    const labels = groups.map(g => g.label);
-    for (const division of DIVISIONS) {
+  function fitRhythmGrid(length, groups, clock, startBeat, divisions, tolerance,
+    maxOffsetBeats = Infinity, separateCloseHits = false) {
+    for (const division of divisions) {
       const size = Math.round(length * division);
       if (!size || Math.abs(size / division - length) > EPS) continue;
       const slots = Array(size).fill(null);
       let fits = true;
+      let previousOffset = -Infinity;
       for (const group of groups) {
-        const slot = Math.round((group.beat - origin - start) * division);
-        const gridSeconds = clock.beatToSec(origin + start + slot / division);
+        const offset = group.beat - startBeat;
+        const slot = Math.round(offset * division);
+        const offsetBeats = Math.abs(offset - slot / division);
         if (slot < 0 || slot >= size || slots[slot] ||
-            Math.abs(gridSeconds - group.chartSeconds) > tolerance + EPS) {
+            offsetBeats > maxOffsetBeats + EPS ||
+            (separateCloseHits && offset - previousOffset < 0.5 / division - EPS) ||
+            Math.abs(clock.beatToSec(startBeat + slot / division) - group.chartSeconds) > tolerance + EPS) {
           fits = false;
           break;
         }
         slots[slot] = group.label;
+        previousOffset = offset;
       }
-      if (fits) return { start, length, division, slots, labels };
+      if (fits) return { division, slots };
     }
+    return null;
+  }
+
+  function rhythmRow(start, end, groups, clock, origin, tolerance, estimatedVideo) {
+    const length = end - start;
+    const labels = groups.map(g => g.label);
+    const startBeat = origin + start;
+    let grid = fitRhythmGrid(length, groups, clock, startBeat, COMMON_DIVISIONS, tolerance);
+    if (!grid && estimatedVideo) {
+      // Protect nearly exact fine subdivisions before trying a wider fit on the common grids.
+      grid = fitRhythmGrid(length, groups, clock, startBeat, DENSE_DIVISIONS, 0.001, Infinity, true);
+      grid ??= fitRhythmGrid(length, groups, clock, startBeat, COMMON_DIVISIONS,
+        TRANSCRIPTION_GRID_SECONDS, TRANSCRIPTION_GRID_BEATS, true);
+    }
+    grid ??= fitRhythmGrid(length, groups, clock, startBeat, DENSE_DIVISIONS, tolerance,
+      Infinity, estimatedVideo);
+    if (grid) return { start, length, ...grid, labels };
     return {
       start, length, division: null, slots: null, labels,
       offsets: groups.map(g => ({ label: g.label, beat: g.beat - origin - start })),
     };
   }
 
-  function makeMeasure(index, start, end, groups, clock, origin, tolerance) {
+  function makeMeasure(index, start, end, groups, clock, origin, tolerance, estimatedVideo) {
     const frames = [Array(16).fill(null)];
     let cells = frames[0];
     const labeled = groups.map((group, i) => {
@@ -213,7 +239,7 @@
       const rowEnd = Math.min(rowStart + 1, end);
       const first = cursor;
       while (cursor < labeled.length && beforeBoundary(labeled[cursor], rowEnd, clock, origin, tolerance)) cursor++;
-      rhythm.push(rhythmRow(rowStart, rowEnd, labeled.slice(first, cursor), clock, origin, tolerance));
+      rhythm.push(rhythmRow(rowStart, rowEnd, labeled.slice(first, cursor), clock, origin, tolerance, estimatedVideo));
     }
     const startSeconds = Math.min(clock.beatToSec(origin + start), labeled[0]?.chartSeconds ?? Infinity);
     return { number: index + 1, start, startSeconds, length: end - start, frames, rhythm, groups: labeled };
@@ -234,6 +260,7 @@
     const clock = arcade?.clock || map;
     const origin = arcade ? { beat: 0, status: "arcade" } : gridOrigin(chart, clock);
     const tolerance = arcade ? 1.25 / arcade.rate : origin.status === "estimated" ? 0.008 : 0;
+    const estimatedVideo = origin.status === "estimated" && chart.meta?.source_format === "video_transcription";
     const groups = collectActions(chart, arcade, clock);
     const result = { measures: [], originBeat: origin.beat, originStatus: origin.status, barlineSource: null };
     if (!groups.length) return result;
@@ -250,19 +277,44 @@
       const end = starts[i + 1];
       const first = cursor;
       while (cursor < groups.length && beforeBoundary(groups[cursor], end, clock, origin.beat, tolerance)) cursor++;
-      result.measures.push(makeMeasure(i, start, end, groups.slice(first, cursor), clock, origin.beat, tolerance));
+      result.measures.push(makeMeasure(i, start, end, groups.slice(first, cursor), clock, origin.beat, tolerance, estimatedVideo));
     }
     return result;
   }
 
+  function formatNumber(value) {
+    return String(Number(value.toFixed(6)));
+  }
+
+  function rhythmTokens(row) {
+    if (!row.slots) {
+      return row.offsets.map(({ label, beat }) => `${label}@${formatNumber(beat)}`);
+    }
+    const tokens = [];
+    let rests = 0;
+    for (const slot of row.slots) {
+      if (slot === null) {
+        rests++;
+        continue;
+      }
+      if (rests) tokens.push(rests);
+      tokens.push(slot);
+      rests = 0;
+    }
+    if (rests) tokens.push(rests);
+    return tokens;
+  }
+
+  function formatRhythmToken(token) {
+    if (typeof token !== "number") return token;
+    return token === 1 ? "－" : `－×${token}`;
+  }
+
   function formatMeasure(measure) {
     const lines = [];
-    const number = value => String(Number(value.toFixed(6)));
     const bars = measure.rhythm.map(row => {
-      const bar = row.slots
-        ? `|${row.slots.map(s => s ?? "－").join("")}|`
-        : `|${row.offsets.map(o => `${o.label}@${number(o.beat)}`).join(" ")}|`;
-      return row.length === 1 ? bar : `${bar}  (${number(row.length)} 拍)`;
+      const bar = `|${rhythmTokens(row).map(formatRhythmToken).join(row.slots ? "" : " ")}|`;
+      return row.length === 1 ? bar : `${bar}  (${formatNumber(row.length)} 拍)`;
     });
     for (let row = 0; row < Math.max(4, bars.length); row++) {
       const boards = row < 4
@@ -280,5 +332,5 @@
     return lines.join("\n");
   }
 
-  return { create, formatMeasure };
+  return { create, rhythmTokens, formatRhythmToken, formatMeasure };
 });

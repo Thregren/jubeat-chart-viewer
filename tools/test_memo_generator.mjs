@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { create, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
+const { create, rhythmTokens, formatRhythmToken, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
 const chartAt = (note, time = [{ beat: 0, bpm: 120 }]) => ({ time, note });
 
 test('chooses grids per beat and splits the 4×4 diagram when a pad repeats', () => {
@@ -20,7 +20,7 @@ test('chooses grids per beat and splits the 4×4 diagram when a pad repeats', ()
   assert.equal(measure.frames.length, 2);
   assert.deepEqual(measure.frames[0].slice(0, 4), [null, '①', '①', null]);
   assert.equal(measure.frames[1][1], '②');
-  assert.match(formatMeasure(measure), /\|－①－－\|/);
+  assert.match(formatMeasure(measure), /\|－①－×2\|/);
 });
 
 test('retains a truncated last beat and restarts the next section at its own barline', () => {
@@ -80,4 +80,59 @@ test('uses original arcade barlines, exact strike ticks and the encoded hold tip
   assert.equal(measure.groups[1].actions[0].tailTip, 1);
   assert.equal(measure.groups[2].actions[0].kind, 'hold-end');
   assert.equal(measure.rhythm[0].division, null);
+});
+
+test('uses the smallest exact grid for sparse quarter, eighth and triplet rows', () => {
+  const [measure] = create(chartAt([
+    { beat: 0, index: 0 },
+    { beat: 1.5, index: 1 },
+    { beat: [2, 2, 3], index: 2 },
+  ])).measures;
+  assert.deepEqual(measure.rhythm.map(row => row.slots), [
+    ['①'], [null, '②'], [null, null, '③'], [null],
+  ]);
+  assert.match(formatMeasure(measure), /\|－×2③\|/);
+});
+
+test('keeps one dash for an isolated rest and counts each longer run independently', () => {
+  const slots = [null, '①', null, null, '②', null, '③', null, null, null, null, null];
+  const row = { slots, length: 1 };
+  const tokens = rhythmTokens(row);
+  assert.deepEqual(tokens, [1, '①', 2, '②', 1, '③', 5]);
+  assert.equal(tokens.map(formatRhythmToken).join(''), '－①－×2②－③－×5');
+  assert.deepEqual(tokens.flatMap(token => typeof token === 'number' ? Array(token).fill(null) : [token]), slots);
+  assert.deepEqual(rhythmTokens({ slots: [null] }), [1]);
+  assert.deepEqual(rhythmTokens({ slots: [null, null, null] }), [3]);
+});
+
+const estimatedVideo = note => ({
+  ...chartAt(note),
+  meta: {
+    source_format: 'video_transcription',
+    rhythm_grid: { version: 1, origin_chart_seconds: 0, status: 'estimated' },
+  },
+});
+
+test('fits an estimated video rhythm to the common grid without modifying its order or times', () => {
+  const beats = [0.025, 0.235, 0.522, 0.727];
+  const chart = estimatedVideo(beats.map((beat, index) => ({ beat, index })));
+  chart.note.push({ beat: beats[1], index: 7 });
+  const [measure] = create(chart).measures;
+  assert.deepEqual(measure.rhythm[0].slots, ['①', '②', '③', '④']);
+  assert.deepEqual(measure.groups.map(g => g.chartSeconds), beats.map(beat => beat / 2));
+  assert.deepEqual(measure.groups.map(g => g.actions.map(a => a.index)), [[0], [1, 7], [2], [3]]);
+  assert.notEqual(create(chartAt(chart.note)).measures[0].rhythm[0].division, 4);
+});
+
+test('retains true dense subdivisions and distinct unquantized hits in estimated video', () => {
+  const [measure] = create(estimatedVideo([
+    { beat: 0, index: 1 },
+    { beat: 1 / 32, index: 1 },
+    { beat: 1.26, index: 2 },
+    { beat: 1.261, index: 2 },
+  ])).measures;
+  assert.equal(measure.rhythm[0].division, 32);
+  assert.deepEqual(measure.rhythm[0].slots.slice(0, 2), ['①', '②']);
+  assert.equal(measure.rhythm[1].division, null);
+  assert.deepEqual(measure.rhythm[1].offsets.map(o => o.label), ['③', '④']);
 });

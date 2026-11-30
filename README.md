@@ -2,7 +2,7 @@
 
 用 4×4 面板、逐帧 Marker 和数字谱查看 jubeat 谱面。可以边听边看，按小节定位，或者把难以读懂的一段放慢并循环练习。
 
-**[打开在线查看器](https://ub.thregren.world/)** · **[试看《[E]》EXT 谱面](https://ub.thregren.world/share/576b9bc69d6639b1.html?chart=EXT)** · **[v0.7.22 源码发布](https://github.com/Thregren/jubeat-chart-viewer/releases/tag/v0.7.22)** · **[离线客户端和完整曲库](#离线使用)**
+**[打开在线查看器](https://ub.thregren.world/)** · **[试看《[E]》EXT 谱面](https://ub.thregren.world/share/576b9bc69d6639b1.html?chart=EXT)** · **[v0.7.23 源码发布](https://github.com/Thregren/jubeat-chart-viewer/releases/tag/v0.7.23)** · **[离线客户端和完整曲库](#离线使用)**
 
 ## 开始看谱
 
@@ -66,7 +66,7 @@ iPhone、iPad 和 Android 可通过浏览器的「添加到主屏幕」或「安
 - 连续播放换节时，当前小节短距离滑到顶部，曲尾最后一节也能对齐。暂停保留当前亮框，方便逐帧对照。
 - 数字谱底部的左右按钮更矮，长按时会阻止文字选中。曲库版本选择器显示歌曲数，谱面筛选文字简化为「长押」和「非长押」。
 
-本版提供 GitHub 生成的源码 ZIP 和 tar.gz，可用于自行构建。现成安装包见上方离线下载。[本版发布说明](docs/release-v0.7.22.md) · [v0.7.21 发布说明](docs/release-v0.7.21.md) · [历次发行](https://github.com/Thregren/jubeat-chart-viewer/releases)
+本版提供 GitHub 生成的源码 ZIP 和 tar.gz，可用于自行构建。现成安装包见上方离线下载。[本版发布说明](docs/release-v0.7.23.md) · [v0.7.22 发布说明](docs/release-v0.7.22.md) · [历次发行](https://github.com/Thregren/jubeat-chart-viewer/releases)
 
 ## 本地开发与部署
 

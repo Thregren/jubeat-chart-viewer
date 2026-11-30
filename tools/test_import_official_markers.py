@@ -2,6 +2,8 @@
 import json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
+from PIL import Image
+
 SCRIPT = Path(__file__).with_name('import_official_markers.py')
 
 class ImportMarkers(unittest.TestCase):
@@ -22,8 +24,8 @@ class ImportMarkers(unittest.TestCase):
             (dest/'manifest.json').write_text(json.dumps(dict(designs=designs)))
             for num in (1, 41, 42):
                 directory = banks/f'tex_l44_tm{num:04d}'; directory.mkdir()
-                (directory/f'TM{num:04d}_MA00.png').write_bytes(b'new source')
-                (directory/f'TM{num:04d}_H400.png').write_bytes(b'perfect')
+                Image.new('RGBA', (160, 160), (12, 34, 56, 128)).save(directory/f'TM{num:04d}_MA00.png')
+                Image.new('RGBA', (160, 160), (67, 89, 120, 200)).save(directory/f'TM{num:04d}_H400.png')
             (banks/'marker_names.json').write_text(json.dumps({'markers':[{'tm':41,'art_status':'placeholder'},{'tm':1,'name_en':'New label'}]}))
             subprocess.run([sys.executable,str(SCRIPT),'--src',str(root/'src'),'--dest',str(dest)],check=True,capture_output=True)
             result = json.loads((dest/'manifest.json').read_text())['designs']
@@ -34,7 +36,9 @@ class ImportMarkers(unittest.TestCase):
             self.assertEqual((dest/variant['dir']/'TM0001_MA00.png').read_bytes(),b'historical')
             self.assertEqual(result[0]['name'],'Curated 1')
             self.assertEqual(result[0]['release'],designs[0]['release'])
-            self.assertEqual((dest/'tex_l44_tm0001/TM0001_MA00.png').read_bytes(),b'new source')
+            with Image.open(dest/'tex_l44_tm0001/TM0001_MA00.png') as frame:
+                self.assertEqual((frame.format, frame.mode, frame.size), ('PNG', 'RGBA', (96, 96)))
+                self.assertEqual(frame.getpixel((48, 48))[3], 128)
             self.assertEqual(result[3]['h'],{'4':1})
 
 if __name__ == '__main__': unittest.main()

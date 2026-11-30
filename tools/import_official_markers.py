@@ -14,7 +14,7 @@
     --dest DIR     输出目录（默认 <repo>/marker/jubeat_official）
     --tiers 1,2,3,4  要收录的命中爆发档（默认只有 4 = PERFECT）
 
-只复制前端真正会画的通道：
+用 Pillow 将前端用到的贴图缩至 96×96 RGBA PNG：
 
     MA00…MA23   浮动 / 提示（24 帧，第 15 帧 = 命中瞬间）
     H{t}00…H{t}15  命中爆发第 t 档（第 0 帧 = 命中瞬间）
@@ -39,6 +39,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from PIL import Image
+
 REPO = Path(__file__).resolve().parent.parent
 
 # 一个引擎时间单位 = 多少毫秒。
@@ -51,11 +53,12 @@ UNIT_MS = 3.3333
 MA_FRAMES = 24
 H_FRAMES = 16
 FR_FRAMES = 2
+FRAME_SIZE = (96, 96)
 
 
 def _copy_frames(src_dir: Path, dest_dir: Path, prefix: str, channel: str,
                  count: int) -> int:
-    """复制 <prefix>_<channel><NN>.png，返回复制成功的张数。缺帧不算错（有些设计不满帧）。"""
+    """导入 <prefix>_<channel><NN>.png，返回找到的帧数。"""
     dest_dir.mkdir(parents=True, exist_ok=True)
     copied = 0
     for i in range(count):
@@ -63,7 +66,11 @@ def _copy_frames(src_dir: Path, dest_dir: Path, prefix: str, channel: str,
         src = src_dir / name
         if not src.is_file():
             continue
-        shutil.copyfile(src, dest_dir / name)
+        with Image.open(src) as frame:
+            rgba = frame.convert("RGBA")
+            rgba.resize(FRAME_SIZE, Image.Resampling.LANCZOS).save(
+                dest_dir / name, "PNG", optimize=True,
+            )
         copied += 1
     return copied
 

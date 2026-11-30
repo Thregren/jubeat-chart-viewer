@@ -1,7 +1,7 @@
 # jubeat 官方 marker 逐帧贴图（`jubeat_official/`）
 
 街机 jubeat 的**官方 marker 贴图**，从 `contents/data/d3/model/*.bin`
-（PXET → PMAN → orglz → TDXT）里逐帧解出来，一共 **58 套设计、5524 张 160×160 PNG**。
+（PXET → PMAN → orglz → TDXT）里逐帧解出来，一共 **58 套设计、5524 张 96×96 RGBA PNG**。
 主要素材来自 `beyond the ave.`，另从 **Qubell L44-2017062001** 恢复了
 `tm0041`（干物妹！小埋）的完整 MA/H1–H4 共 88 帧，来源与逐帧 SHA-256
 见 `tm0041-provenance.json`。版本和推出日期为 **jubeat Qubell / 2016-07-14**。

@@ -77,10 +77,13 @@ try {
       return { width, height, fontSize: parseFloat(getComputedStyle(cell).fontSize) };
     }),
     rhythmFont: parseFloat(getComputedStyle(card.querySelector('.memo-rhythm')).fontSize),
+    boardsAboveRhythm: card.querySelector('.memo-boards').getBoundingClientRect().bottom
+      <= card.querySelector('.memo-rhythm').getBoundingClientRect().top,
   }));
   assert(desktopMemo.cells.every(cell => Math.abs(cell.width - cell.height) < 0.05), 'Desktop MEMO cells are square');
   assert(desktopMemo.cells.every(cell => cell.fontSize >= 18), 'Desktop MEMO pad numbers are larger');
   assert.equal(desktopMemo.rhythmFont, 13);
+  assert(desktopMemo.boardsAboveRhythm, 'The rhythm stays below the button diagrams');
 
   let releaseExact;
   const exactGate = new Promise(resolve => { releaseExact = resolve; });
@@ -98,11 +101,11 @@ try {
   assert.equal(exactRequests, 1, 'The open MEMO and density share one exact event response across a panel close');
   assert.equal(bscName, '数字谱 _ テスト - BSC.txt');
   assert.match(bsc, /BSC 4\nBPM 120/);
-  assert.match(bsc, /\|①②－－－\|/);
+  assert.match(bsc, /\|①②－－\|/);
   assert.doesNotMatch(bsc, /－×/);
   assert.match(bsc, /\(0.5 拍\)/);
   const firstBeat = page.locator('.memo-measure .memo-beat-slots').first();
-  assert.equal(await firstBeat.textContent(), '①②－－－');
+  assert.equal(await firstBeat.textContent(), '①②－－');
   assert.equal(await firstBeat.locator('.memo-slot-group').textContent(), '①②');
 
   await page.getByRole('tab', { name: 'EXT10' }).click();
@@ -130,6 +133,7 @@ try {
   const measure = page.locator('.memo-measure[aria-current="true"]');
   await measure.filter({ hasText: '第 1 小节' }).waitFor();
   await measure.locator('.memo-board').first().waitFor();
+  assert.equal(await measure.locator('.memo-slot-hit').first().textContent(), '①');
   assert.equal(await page.locator('.memo-measure').count(), 16);
   assert.equal(await page.locator('.memo-measure').last().locator('.memo-board').count(), 0,
     'The end of the chart has a heading without an offscreen board');
@@ -138,6 +142,7 @@ try {
   assert(await previous.isDisabled());
   await next.click();
   await measure.filter({ hasText: '第 2 小节' }).waitFor();
+  assert.equal(await measure.locator('.memo-slot-hit').first().textContent(), '①');
   await page.waitForFunction(() => Math.abs(JubeatApp.currentMediaTime() - 2) < 0.01 && !JubeatApp.state.playing);
   await previous.click();
   await measure.filter({ hasText: '第 1 小节' }).waitFor();

@@ -26,6 +26,7 @@
   let sampledLightTime = -Infinity, nextLightTime = -Infinity;
   let selection = null;
   let memo = null;
+  let playbackNumbers = null;
   let cards = [];
   let active = -1;
   let wasPlaying = false;
@@ -47,6 +48,7 @@
     cancelWindow();
     selection = chart ? { song, difficulty, chart, parsed, readExact } : null;
     memo = null;
+    playbackNumbers = null;
     cards = [];
     mountedLights.clear();
     resetLights();
@@ -67,14 +69,23 @@
       try {
         const events = await readExact(signal);
         const memo = Memo.create(chart, { events });
-        const actionCount = memo.measures.reduce((total, measure) =>
-          measure.groups.reduce((count, group) => count + group.actions.length, total), 0);
-        if (memo.originStatus === "arcade" && actionCount === parsed.nTotal) return memo;
+        if (memo.originStatus === "arcade") {
+          const numbers = Memo.playbackNumbers(memo, parsed.notes, 2 / events.tick_hz);
+          if (numbers) return { memo, numbers };
+        }
       } catch {
         // The exact event file is optional. The loaded chart can still be exported.
       }
     }
-    return signal.reason?.name === "AbortError" ? null : Memo.create(chart);
+    if (signal.reason?.name === "AbortError") return null;
+    const memo = Memo.create(chart);
+    return { memo, numbers: Memo.playbackNumbers(memo, parsed.notes) };
+  }
+
+  function numberFor(note, chartTime) {
+    if (panel.hidden) return;
+    const numbers = playbackNumbers?.get(note);
+    return note.endT != null && chartTime >= note.endT ? numbers?.end : numbers?.start;
   }
 
   function saveText({ song, difficulty, parsed }, memo) {
@@ -88,8 +99,9 @@
       [code, singleLine(difficulty.level)].filter(Boolean).join(" "),
       `BPM ${bpm}`,
       "",
+      "每小节从①重新编号，同时出现的键位使用同一个编号。",
       "每条节奏横栏为一拍，括号标出不足一拍的长度。",
-      "每拍用四个位置表示大致节奏，－表示空位。同一位置的音符按先后排列。",
+      "每拍按节奏用三或四个位置显示，－表示空位。同一位置的音符按先后排列。",
     ];
     if (memo.barlineSource === "four-beat") lines.push("小节线按每四拍划分。");
     for (const measure of memo.measures) {
@@ -483,17 +495,19 @@
     try {
       const result = await makeMemo(selected, request.signal);
       if (!result || requests.active !== request || selection !== selected || panel.hidden) return;
-      cards = result.measures.map(measureCard);
+      cards = result.memo.measures.map(measureCard);
       if (cards.length) {
         // Reserve enough scroll room to align the last heading at the top too.
         const end = element("div", "memo-end");
         end.append(cards.at(-1));
         list.replaceChildren(...cards.slice(0, -1), end);
       }
-      memo = result;
+      memo = result.memo;
+      playbackNumbers = result.numbers;
       download.disabled = false;
-      showStatus(result.measures.length ? "" : "这份谱面没有音符。");
+      showStatus(memo.measures.length ? "" : "这份谱面没有音符。");
       paint();
+      A.requestPaint?.();
     } catch (error) {
       if (requests.active === request) showStatus(`数字谱加载失败：${error.message}`);
     } finally {
@@ -521,6 +535,7 @@
         lightsNeedLayout = true;
       }
     }
+    A.requestPaint?.();
   }
 
   toggle.addEventListener("click", () => setOpen(panel.hidden));
@@ -548,5 +563,5 @@
     else scheduleWindow();
   }).observe(list);
 
-  A.memo = { setChart, paint, onSeek, get needsPausePaint() { return wasPlaying; } };
+  A.memo = { setChart, numberFor, paint, onSeek, get needsPausePaint() { return wasPlaying; } };
 })();

@@ -74,7 +74,7 @@
     }
     function buildFrame(sec, width, span = 4, division = 1, reuse = false) {
       span = [4,8,16].includes(span) ? span : 4;
-      division = [1,2,3,4,8].includes(division) ? division : 1;
+      division = [1,2,3,4,6,8].includes(division) ? division : 1;
       const beat = secToBeat(sec), left = beat - span * .2;
       const frame = buildRange(left, left + span, Math.max(1,width) / span, division, reuse);
       return Object.assign(reuse ? fastView : frame,frame,{beat,playhead:width*.2});

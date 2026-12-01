@@ -1837,7 +1837,7 @@
     return palette;
   }
 
-  function drawOrderNumber(note, rect, markerOpacity = 1, cache = orderNumberCache(), allowChord = true, allowNumber = true, frameGlowTime = null, clipped = false) {
+  function drawOrderNumber(note, rect, markerOpacity = 1, cache = orderNumberCache(), allowChord = true, allowNumber = true, frameGlowTime = null, clipped = false, chartT) {
     const numberAlpha = numCfg.alpha;
     if (!rect || numberAlpha === 0) return;
     const showNum = allowNumber && !!(els.showNumbers && els.showNumbers.checked);
@@ -1850,7 +1850,7 @@
     const wantGlow = chord && style !== "frame";
     let text, layout, x, y, palette, glyphs;
     if (wantGlow || showNum) {
-      text = String(note.seq || 0);
+      text = String(A.memo?.numberFor?.(note, chartT) ?? (note.seq || 0));
       layout = numberLayout(rect, text, cache);
       x = rect.x + layout.x;
       y = rect.y + layout.y;
@@ -2029,7 +2029,7 @@
       for (let i = 0; i < numberCount; i++) {
         const [note, rect, opacity, allowChord, allowNumber] = numbers[i];
         if (allowChord && opacity > 0) frameGlowTime ??= glowNow();
-        drawOrderNumber(note, rect, opacity, cache, allowChord, allowNumber, frameGlowTime);
+        drawOrderNumber(note, rect, opacity, cache, allowChord, allowNumber, frameGlowTime, false, chartT);
       }
       return;
     }
@@ -2054,7 +2054,7 @@
       for (const note of holds) paintHoldCountdown(note, rect, chartT, clipped);
       for (const [note, , opacity, allowChord, allowNumber] of orders) {
         if (allowChord && opacity > 0) frameGlowTime ??= glowNow();
-        drawOrderNumber(note, rect, opacity, cache, allowChord, allowNumber, frameGlowTime, clipped);
+        drawOrderNumber(note, rect, opacity, cache, allowChord, allowNumber, frameGlowTime, clipped, chartT);
       }
       if (clipped) ctx.restore();
       holds.length = orders.length = 0;

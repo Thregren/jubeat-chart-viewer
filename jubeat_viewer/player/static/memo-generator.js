@@ -12,7 +12,8 @@
   const COMMON_DIVISIONS = [1, 2, 3, ...STANDARD_DIVISIONS];
   const DENSE_DIVISIONS = [16, 24, 32, 48];
   const BARLINE_DIVISIONS = [...STANDARD_DIVISIONS, ...DENSE_DIVISIONS];
-  const DISPLAY_DIVISIONS = 4;
+  const BINARY_DISPLAY_DIVISIONS = 4;
+  const TERNARY_DISPLAY_DIVISIONS = 3;
   const RHYTHM_REST = "－";
   const TRANSCRIPTION_GRID_SECONDS = 0.015;
   const TRANSCRIPTION_GRID_BEATS = 1 / 24;
@@ -227,13 +228,14 @@
     const frames = [Array(16).fill(null)];
     let cells = frames[0];
     const labeled = groups.map((group, i) => {
-      const label = symbol(i + 1);
+      const number = i + 1;
+      const label = symbol(number);
       if (group.actions.some(a => cells[a.index])) {
         cells = Array(16).fill(null);
         frames.push(cells);
       }
       for (const { index } of group.actions) cells[index] = label;
-      return { ...group, label };
+      return { ...group, number, label };
     });
     const rhythm = [];
     let cursor = 0;
@@ -284,15 +286,45 @@
     return result;
   }
 
+  // The optional arcade source can round event times to whole ticks.
+  function playbackNumbers(memo, notes, tolerance = EPS) {
+    const pads = Array.from({ length: 16 }, () => ({ tap: [], "hold-start": [], "hold-end": [] }));
+    const numbers = new WeakMap();
+    for (const note of notes) {
+      const hold = note.endT != null;
+      const pad = pads[note.index];
+      pad[hold ? "hold-start" : "tap"].push({ note, time: note.t });
+      if (hold) pad["hold-end"].push({ note, time: note.endT });
+      numbers.set(note, {});
+    }
+    for (const pad of pads) {
+      for (const events of Object.values(pad)) events.sort((a, b) => b.time - a.time);
+    }
+    for (const measure of memo.measures) {
+      for (const { number, actions } of measure.groups) {
+        for (const { index, kind, chartSeconds } of actions) {
+          const event = pads[index][kind].pop();
+          if (!event || Math.abs(event.time - chartSeconds) > tolerance) return null;
+          const key = kind === "hold-end" ? "end" : "start";
+          numbers.get(event.note)[key] = number;
+        }
+      }
+    }
+    return pads.some(pad => Object.values(pad).some(events => events.length)) ? null : numbers;
+  }
+
   function formatNumber(value) {
     return String(Number(value.toFixed(6)));
   }
 
   function rhythmPositions(row) {
-    const size = Math.max(1, Math.ceil(row.length * DISPLAY_DIVISIONS - EPS));
+    // Use thirds for triplet-family grids so a full triplet has no phantom rest.
+    const division = row.division && row.division % 3 === 0
+      ? TERNARY_DISPLAY_DIVISIONS : BINARY_DISPLAY_DIVISIONS;
+    const size = Math.max(1, Math.ceil(row.length * division - EPS));
     const positions = Array.from({ length: size }, () => []);
     const addHit = (label, beat) => {
-      const index = Math.floor(beat * DISPLAY_DIVISIONS + EPS);
+      const index = Math.floor(beat * division + EPS);
       positions[Math.max(0, Math.min(size - 1, index))].push(label);
     };
     if (row.slots) {
@@ -327,5 +359,5 @@
     return lines.join("\n");
   }
 
-  return { create, rhythmPositions, RHYTHM_REST, formatMeasure };
+  return { create, playbackNumbers, rhythmPositions, RHYTHM_REST, formatMeasure };
 });

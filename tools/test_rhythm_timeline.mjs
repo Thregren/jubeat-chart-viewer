@@ -25,7 +25,7 @@ test('beat spacing distinguishes dotted eighths and triplets across BPM changes'
 });
 test('quarter grid is default and subdivisions stay anchored to musical beats',()=>{
  const m=Timeline.create([],chart.time);
- for(const division of [1,2,3,4,8]){
+ for(const division of [1,2,3,4,6,8]){
   const f=m.frame(.5,400,4,division);
   assert.equal(f.lines.filter(l=>l.major).length,4);
   assert.equal(f.lines.length,4*division);
@@ -82,7 +82,7 @@ test('timeline reuses a device-pixel crop until it leaves the tile or changes se
   },
  };
  const p=Core.parseNotes(chart);
- const firstChart={meta:{rhythm_grid:{version:1,default_division:8}}};
+ const firstChart={meta:{rhythm_grid:{version:1,default_division:6}}};
  const A={state:{notes:p.notes,bpmEvents:p.timeEvents,chart:firstChart,padEls:[],duration:3},
   store(){},STORAGE:{},services:{register(){}},renderRatio:()=>1,fmtTime:String,density:{}};
  const window={JubeatApp:A,addEventListener(){},JubeatTimeline:{create(notes,...args){
@@ -97,7 +97,7 @@ test('timeline reuses a device-pixel crop until it leaves the tile or changes se
  open(true);
  A.drawTimeline(1);
  assert.deepEqual(built,[p.notes]);
- assert.equal(division.value,'8');
+ assert.equal(division.value,'6');
  assert.equal(crops.length,1);
  assert.equal(painted.length,1);
  A.drawTimeline(1.02);

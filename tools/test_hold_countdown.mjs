@@ -126,6 +126,21 @@ test('same-pad countdown and numbers share one clip in playback', () => {
   }
 });
 
+test('the marker draws the MEMO number for the current hold phase', () => {
+  const markerFrame = { complete: true, naturalWidth: 96, naturalHeight: 96, _alpha: 1 };
+  const { A, draw } = setup({ markerFrame });
+  const [note] = A.state.notes;
+  note.seq = 3;
+  A.els.showNumbers.checked = true;
+  A.els.longHoldCountdown.checked = false;
+  A.memo = { numberFor: (value, time) => value === note ? (time >= note.endT ? 2 : 10) : undefined };
+
+  assert.deepEqual(draw(note.t).map(item => item.value), ['10']);
+  assert.deepEqual(draw(note.endT).map(item => item.value), ['2']);
+  A.memo.numberFor = () => undefined;
+  assert.deepEqual(draw(note.t).map(item => item.value), ['3']);
+});
+
 test('the moving hold arrow keeps full-strength strokes before, at, and after the hit', () => {
   const { A, draw, sprites } = setup({ captureArrows: true });
   A.state.notes[0].tailTip = 4;

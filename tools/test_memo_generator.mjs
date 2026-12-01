@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { create, rhythmPositions, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
+const { create, playbackNumbers, rhythmPositions, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
 const chartAt = (note, time = [{ beat: 0, bpm: 120 }]) => ({ time, note });
 
 test('chooses grids per beat and splits the 4×4 diagram when a pad repeats', () => {
@@ -52,6 +52,39 @@ test('keeps holds linked across measures and groups a release with a simultaneou
   assert.match(formatMeasure(second), /长押结束/);
 });
 
+test('playback numbers continue past nine and restart only at the barline', () => {
+  const chart = chartAt([
+    ...Array.from({ length: 12 }, (_, i) => ({ beat: i / 4, index: i % 3 })),
+    { beat: 3, index: 5, endbeat: 4.25 },
+    { beat: 4, index: 0 },
+    { beat: 4.25, index: 7 },
+  ]);
+  const { parseNotes } = require('../jubeat_viewer/player/static/core.js');
+  const { notes } = parseNotes(chart, { max: 9 });
+  const numbers = playbackNumbers(create(chart), notes);
+  assert.deepEqual(notes.slice(8).map(note => numbers.get(note).start), [9, 10, 11, 12, 13, 1, 2]);
+  assert.deepEqual(numbers.get(notes[12]), { start: 13, end: 2 });
+  assert.equal(notes[9].seq, 1);
+});
+
+test('matches rounded arcade times by pad and action and rejects unrelated events', () => {
+  const chart = chartAt([{ beat: 0, index: 0 }, { beat: 3.25, index: 2 }]);
+  const events = {
+    tick_hz: 300,
+    events: [
+      { tick: 0, command: 'TEMPO', value: 500000 },
+      { tick: 0, command: 'PLAY', value: 0 },
+      { tick: 487, command: 'PLAY', value: 2 },
+    ],
+  };
+  const { parseNotes } = require('../jubeat_viewer/player/static/core.js');
+  const { notes } = parseNotes(chart);
+  const memo = create(chart, { events });
+  assert.equal(playbackNumbers(memo, notes, 2 / events.tick_hz).get(notes[1]).start, 2);
+  assert.equal(playbackNumbers(memo, notes.slice(0, 1)), null);
+  assert.equal(playbackNumbers(memo, [notes[0], { ...notes[1], index: 3 }], 2 / events.tick_hz), null);
+});
+
 test('preserves exact times when an estimated grid cannot fit distinct strikes', () => {
   const chart = chartAt([{ beat: 0.26, index: 2 }, { beat: 0.2601, index: 2 }]);
   chart.meta = { rhythm_grid: { version: 1, origin_chart_seconds: 0, status: 'estimated' } };
@@ -94,8 +127,21 @@ test('uses the smallest exact grid for sparse quarter, eighth and triplet rows',
     ['①'], [null, '②'], [null, null, '③'], [null],
   ]);
   assert.deepEqual(measure.rhythm.map(row => rhythmPositions(row).flat().join('')), [
-    '①－－－', '－－②－', '－－③－', '－－－－',
+    '①－－－', '－－②－', '－－③', '－－－－',
   ]);
+});
+
+test('shows consecutive triplets without an artificial rest between beats', () => {
+  const [measure] = create(chartAt([
+    ...Array.from({ length: 6 }, (_, index) => ({ beat: [Math.floor(index / 3), index % 3, 3], index })),
+    ...Array.from({ length: 6 }, (_, index) => ({ beat: [2, index, 6], index: index + 6 })),
+    { beat: 3, index: 12 },
+    { beat: [3, 2, 3], index: 13 },
+  ])).measures;
+  assert.deepEqual(measure.rhythm.map(row => rhythmPositions(row).flat().join('')), [
+    '①②③', '④⑤⑥', '⑦⑧⑨⑩⑪⑫', '⑬－⑭',
+  ]);
+  assert.match(formatMeasure(measure), /\|①②③\|[^\n]*\n[^\n]*\|④⑤⑥\|/);
 });
 
 test('shows one dash per empty display position and keeps all dense hits in order', () => {

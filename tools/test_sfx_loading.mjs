@@ -433,14 +433,37 @@ test('normalizedKind 兜底：billy / nyan 等非法 kind 不出声、不抛错'
   }
 });
 
-test('拍手可直接试听，打点也使用拍手音色', async () => {
+test('拍手的散打使用合成音，每批同押只播放一次录屏采样', async () => {
   const h = player({kind: 'clap'});
-  h.A.prepareSfx(); await h.A.previewSfx();
+  h.A.prepareSfx();
+  await h.A.previewSfx();
+  await settle();
+  assert.deepEqual(h.requests.map(({url}) => url), ['static/clap-chord.wav?v=test']);
+  assert.equal(h.A.seState()['clap-chord'], 'sample');
   h.A.playHitSound({t: 0.25, beat: 0.25});
   assert.deepEqual(h.voiceCalls.map(({kind, variant}) => [kind, variant]), [
     ['clap', 'normal'], ['clap', 'sixteenth'],
   ]);
-  assert.equal(h.requests.length, 0, '拍手无需加载音频素材');
+  assert.equal(h.started.length, 0);
+
+  h.A.state.notes = [{t: 0.5, beat: 0.25}, {t: 0.5, beat: 0.25}];
+  h.position(0.45);
+  h.A.setPlaying(true);
+  h.tick();
+  assert.equal(h.started.length, 1);
+  assert.equal(h.started[0].rate, 1);
+  assert.equal(h.voiceCalls.length, 2);
+});
+
+test('拍手同押采样未载入时仍使用合成回落', async () => {
+  const h = player({kind: 'clap'});
+  h.respond(() => ({ok: false, status: 404}));
+  h.A.playHitSound({t: 0.5, beat: 0.25}, null, null, true);
+  await settle();
+  assert.equal(h.A.seState()['clap-chord'], 'synth');
+  assert.equal(h.voiceCalls.length, 1);
+  assert.equal(h.voiceCalls[0].variant, 'chord');
+  assert.equal(h.started.length, 0);
 });
 
 test('prepareSfx 按组预载：click 是纯合成音不查素材，taiko 预载 don + ka', async () => {
@@ -452,8 +475,7 @@ test('prepareSfx 按组预载：click 是纯合成音不查素材，taiko 预载
   taiko.A.prepareSfx(); await settle();
   assert.equal(taiko.A.seState().don, 'sample');
   assert.equal(taiko.A.seState().ka, 'sample');
-  assert.ok(!taiko.requests.some(r => /\/clap\./.test(String(r.url))),
-    'taiko 组不需要拍手素材');
+  assert.deepEqual(taiko.requests.map(({url}) => url), ['media/se/don.ogg?v=test', 'media/se/ka.ogg?v=test']);
 });
 
 test('playMetro 忽略 accent：true / false 都播 normal，不再交替', () => {

@@ -4,7 +4,7 @@
  * 单独一个文件是为了能脱离播放器单独测试：用 OfflineAudioContext 渲染，
  * 量一下峰值/RMS 就知道有没有声音（见 tools/sfx-test.html 的用法）。
  *
- * 点击和太鼓各有普通、16 分及更密、同押三档。拍手沿用 v0.6.40 的合成音，三档共用。
+ * 点击和太鼓各有普通、16 分及更密、同押三档。拍手有散打和同押两个音色。
  *
  * 点击和太鼓以传入的 gain 为幅度基准，先乘该档在 SFX_LEVELS
  * 里的结构响度补偿系数，多声部（双击 / 齐拍 / 和弦）再按 1/sqrt(n) 缩放每声，
@@ -194,40 +194,46 @@
     o.stop(t + c.tStop);
   }
 
-  /** v0.6.40 的拍手：四连击噪声、拖尾和短低频。 */
+  /** 最早的拍手（37807d4）：白噪声带通，三段包络。 */
   function soundClap(ctx, t, gain, dest) {
-    const out = dest || ctx.destination;
     const src = ctx.createBufferSource();
-    src.buffer = noiseBuffer(ctx, 0.35);
+    src.buffer = noiseBuffer(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
-    bp.frequency.value = 1250;
-    bp.Q.value = 0.8;
-    const hp = ctx.createBiquadFilter();
-    hp.type = "highpass";
-    hp.frequency.value = 600;
+    bp.frequency.value = 1500;
+    bp.Q.value = 1.1;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    for (const [dt, amp] of [[0, 1], [0.010, 0.9], [0.021, 0.78], [0.033, 0.62]]) {
-      g.gain.setValueAtTime(gain * amp * 1.7, t + dt);
-      g.gain.exponentialRampToValueAtTime(gain * 0.05, t + dt + 0.018);
+    g.gain.setValueAtTime(0, t);
+    for (const [dt, amp] of [[0, 1], [0.012, 0.7], [0.024, 0.5]]) {
+      g.gain.setValueAtTime(gain * amp, t + dt);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.06);
     }
-    g.gain.setValueAtTime(gain * 0.55, t + 0.05);              // 拖尾
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
-    src.connect(bp).connect(hp).connect(g).connect(out);
+    src.connect(bp).connect(g).connect(dest || ctx.destination);
     src.start(t);
-    src.stop(t + 0.3);
+    src.stop(t + 0.18);
+  }
 
-    const o = ctx.createOscillator();                          // 手掌空腔的低频厚度
-    o.type = "triangle";
-    o.frequency.setValueAtTime(330, t);
-    o.frequency.exponentialRampToValueAtTime(170, t + 0.07);
-    const og = ctx.createGain();
-    og.gain.setValueAtTime(gain * 0.4, t);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-    o.connect(og).connect(out);
-    o.start(t);
-    o.stop(t + 0.12);
+  /** 拍手同押采样未载入时的合成回落。 */
+  function soundClapChord(ctx, t, gain, dest) {
+    const out = dest || ctx.destination;
+    for (const [startHz, endHz, level, duration] of [
+      [185, 116, 0.43, 0.066],
+      [475, 360, 0.27, 0.032],
+      [1480, 1150, 0.32, 0.018],
+    ]) {
+      const oscillator = ctx.createOscillator();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(startHz, t);
+      oscillator.frequency.exponentialRampToValueAtTime(endHz, t + duration);
+      const envelope = ctx.createGain();
+      envelope.gain.setValueAtTime(0, t);
+      envelope.gain.linearRampToValueAtTime(gain * level, t + 0.004);
+      envelope.gain.exponentialRampToValueAtTime(gain * level * 0.008, t + duration);
+      envelope.gain.linearRampToValueAtTime(0, t + duration + 0.004);
+      oscillator.connect(envelope).connect(out);
+      oscillator.start(t);
+      oscillator.stop(t + duration + 0.004);
+    }
   }
 
   /**
@@ -297,7 +303,7 @@
 
   /** 音色与档位对应的合成函数。 */
   const SFX_VOICES = {
-    clap:   { normal: soundClap,       sixteenth: soundClap,     chord: soundClap },
+    clap:   { normal: soundClap,       sixteenth: soundClap,     chord: soundClapChord },
     click:  { normal: soundClick,      sixteenth: soundClick16,  chord: soundClickChord },
     taiko:  { normal: soundDon,        sixteenth: soundKa16,     chord: soundTaikoChord },
   };

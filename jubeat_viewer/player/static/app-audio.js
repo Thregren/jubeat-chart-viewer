@@ -26,6 +26,7 @@
   // 「限幅链之前」把两条路径拉到同一电平，最终响度由下面的 SFX_BUS 统一决定；
   // 1.409 是配合 preGain 实测求解的值（旧值 1.53 会让素材比合成音略响）。
   const SAMPLE_AMP = 1.409;
+  const CLAP_CHORD = { name: "clap-chord", amp: 0.70 };
 
   // 在 60% 音量经下方总线校准，三段采样的 150ms RMS 约为 -17.3 dBFS。
   const UB_CLAP = { name: "ub-v2-clap", amp: 1.06 };
@@ -38,7 +39,7 @@
   ]);
 
   const BUNDLED_SAMPLES = new Set(
-    [...SAMPLE_PRESETS.values()].flatMap(voices => Object.values(voices).map(({ name }) => name)),
+    [CLAP_CHORD.name, ...[...SAMPLE_PRESETS.values()].flatMap(voices => Object.values(voices).map(({ name }) => name))],
   );
 
   // —— 音效总线：整体响度提升 ——
@@ -190,6 +191,7 @@
       }
       // 只预载所选音色的素材，纯合成音不发起请求。
       if (SAMPLE_PRESETS.has(kind)) prepareSamples(kind, retry);
+      if (kind === "clap") seProbe(CLAP_CHORD.name, { retry });
       if (kind === "taiko") {
         for (const name of ["don", "ka"]) seProbe(name, { retry });
       }
@@ -282,6 +284,11 @@
       }
       // 试听 / 兼容入口没给 dest 时也走音效总线，否则响度会和排程路径不一致。
       const out = dest || sfxBus() || audioCtx.destination;
+
+      if (kind === "clap" && v === "chord") {
+        if (playSe(CLAP_CHORD.name, t, gain, out, { sampleAmp: CLAP_CHORD.amp })) return;
+        seProbe(CLAP_CHORD.name);
+      }
 
       // 太鼓使用 don，同押额外叠 ka。其余合成音直接走 SFX_VOICES。
       const base = kind === "taiko" ? "don" : "";

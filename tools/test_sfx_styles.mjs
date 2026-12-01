@@ -69,7 +69,6 @@ const RULES = [
       [/["']accent["']/, 'accent 档已删除'],
       [/chord\.ogg/i, '自定义 chord.ogg 已删除'],
       [/\bsoundClap16\b/, '拍手组 16 分档 voice 已删除'],
-      [/\bsoundClapChord\b/, '拍手组和弦档 voice 已删除'],
       [/\bclapBurst\b/, 'clapBurst 发声核已删除'],
     ],
   },

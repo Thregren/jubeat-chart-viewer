@@ -86,10 +86,13 @@ test('SFX_VOICES 的每组音色均支持三个档位', () => {
   }
 });
 
-test('拍手在三个档位使用同一个旧版音色', () => {
+test('拍手的散打共用单音，同押使用独立音色', () => {
   const {normal, sixteenth, chord} = Sfx.SFX_VOICES.clap;
   assert.equal(sixteenth, normal);
-  assert.equal(chord, normal);
+  assert.notEqual(chord, normal);
+  const {ctx} = audioContext();
+  ctx.createBufferSource = () => assert.fail('同押闷响不使用噪声缓冲');
+  chord(ctx, 0, 0.1, ctx.destination);
 });
 
 test('所有音色档位都启动发声节点', () => {

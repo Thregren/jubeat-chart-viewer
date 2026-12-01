@@ -5,10 +5,8 @@
 // 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
 // 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
 //
-// v5 按键音：三档（normal / sixteenth / chord）× 两组（click 点击 / taiko 太鼓），
-// 每组单独适配，差异只靠音高 / 时长 / 重复次数 / 频谱，全部档位响度统一。
-// 「拍手」组与「试听三档」按钮已按用户要求删除；整体响度由本层音效总线
-//（preGain + 软限幅）统一提升，不再靠用户把音量拉到 200%。
+// 按键音经本层音效总线统一输出。点击和太鼓有普通、16 分及更密、同押三档，
+// 拍手三档共用旧版合成音。
 (() => {
   "use strict";
 
@@ -37,19 +35,7 @@
       B: { name: "ub-v2-cha", amp: 0.80 },
       C: { name: "ub-v2-kak", amp: 0.92 },
     }],
-    ["ub-ora", {
-      A: UB_CLAP,
-      B: { name: "ub-ora-o", amp: 1 },
-      C: { name: "ub-ora-ra", amp: 1 },
-    }],
   ]);
-  const JOJO_PUNCH = { name: "jojo-punch", amp: 1 };
-  const JOJO_CHORD = { name: "jojo-chord", amp: 1 };
-  const JOJO_PRESETS = new Map([
-    ["star-platinum", { A: JOJO_PUNCH, sixteenth: { name: "jojo-ora", amp: 1.133774 }, chord: JOJO_CHORD }],
-    ["dio", { A: JOJO_PUNCH, sixteenth: { name: "jojo-muda", amp: 1 }, chord: JOJO_CHORD }],
-  ]);
-  for (const [kind, voices] of JOJO_PRESETS) SAMPLE_PRESETS.set(kind, voices);
 
   const BUNDLED_SAMPLES = new Set(
     [...SAMPLE_PRESETS.values()].flatMap(voices => Object.values(voices).map(({ name }) => name)),
@@ -93,32 +79,18 @@
     return curve;
   }
 
-  let jojoLimiterCache = null;
-  function jojoLimiterCurve() {
-    if (jojoLimiterCache) return jojoLimiterCache;
-    // Same soft knee as the approved audition, with headroom for overlapping shouts.
-    const knee = 0.49, ceiling = 0.66;
-    jojoLimiterCache = limiterCurve().map(value => {
-      const magnitude = Math.abs(value);
-      if (magnitude <= knee) return value;
-      return Math.sign(value) * (knee + (ceiling - knee) * Math.tanh((magnitude - knee) / (ceiling - knee)));
-    });
-    return jojoLimiterCache;
-  }
-
   function metroGain(gain) {
     const vol = (Number(els.metroVolume.value) || 0) / 100;
     return Math.max(0, gain * vol);
   }
 
-  // 合成音本体在 static/sfx.js（独立模块，方便单独测试）：导出 SFX_VOICES（两组×三档
-  // 的函数表）与 SFX_LEVELS。素材缺失时整档回落到这里的本组合成音。
+  // 素材缺失时整档回落到 static/sfx.js 的本组合成音。
   const SFX = window.JubeatSfx || {};
 
   // —— 可选：真实音效素材 ——
   // 往仓库根目录的 se/ 里放 don / ka（ogg|mp3|wav|m4a），构建时会复制到
-  // site/media/se/。两组里只有太鼓有素材：taiko -> don（chord 档额外叠 ka）；
-  // click 是纯合成音，不查素材。三档都从同一个基础素材派生，不再按拍位换素材；
+  // site/media/se/。太鼓使用 don（chord 档额外叠 ka）。
+  // 点击和拍手直接使用合成音。
   // 前端优先播放真素材，缺失才整档回落到合成音。se/ 不入库。
   const SE_EXT = ["ogg", "mp3", "wav", "m4a"];
   // 发布页列出实际存在的素材，空列表表示直接使用合成音。旧页面仍按扩展名探测。
@@ -262,23 +234,22 @@
 
   /**
    * 音色组归一化：接受当前菜单支持的音色。
-   * 空值（关）与旧 localStorage / 旧缓存里的 clap、billy、nyan 等已删除分组、
+   * 空值（关）与旧 localStorage / 旧缓存里的 billy、nyan 等已删除分组、
    * 其它非法值统一返回 "" 静音兜底，避免非法分组走到发声分支报错。
    * 真正的设置迁移在 app-wiring.js 完成。
    */
   function normalizedKind(value) {
-    if (value === "abc" || SAMPLE_PRESETS.has(value) || value === "click" || value === "taiko") return value;
+    if (value === "abc" || SAMPLE_PRESETS.has(value) || value === "click" || value === "taiko" || value === "clap") return value;
     return "";
   }
 
   /**
-   * 统一的按键音出口（v5：三档 × 两组，每组单独适配、响度统一）。
+   * 统一的按键音出口。
    * variant = normal（普通）/ sixteenth（16 分及更密）/ chord（同押）。
    * when = 精确的响铃时刻（WebAudio 时间轴）；dest = 可整体撤销的排程输出总线。
    *
    * 设计：三档都由「本组同一基础素材」或「本组同族合成音」派生，删掉按拍位轮换音色
-   * 与跨组共用的标记音；三档、两组一律用同一个 gain = metroGain(SFX_GAIN)，差异只
-   * 体现在音高 / 时长 / 重复次数 / 频谱。素材优先、缺失则整档回落到
+   * 与跨组共用的标记音；各档共用 gain = metroGain(SFX_GAIN)。素材优先、缺失则整档回落到
    * SFX_VOICES[kind][variant]。整体响度由 sfxBus() 的 preGain + 软限幅统一提供。
    */
   function playSoundVariant(variant, when = null, dest = null) {
@@ -289,22 +260,16 @@
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       const t = when != null ? when : audioCtx.currentTime + 0.005;
-      const gain = metroGain(SFX_GAIN);   // 三档、两组统一响度，无任何档位增益差
+      const gain = metroGain(SFX_GAIN);
       if (gain <= 0) return;
       const samplesForKind = SAMPLE_PRESETS.get(kind);
       if (samplesForKind) {
         const voice = variant === "B" || variant === "C" ? variant : "A";
-        const sample = samplesForKind[v] || samplesForKind[voice] || samplesForKind.A;
-        const { name, amp } = sample;
+        const { name, amp } = samplesForKind[voice];
         const out = dest || sfxBus() || audioCtx.destination;
-        const jojo = JOJO_PRESETS.has(kind);
-        const buffer = seCache.get(name);
-        const vocal = jojo && variant === "sixteenth" && buffer && buffer !== "loading";
-        const output = vocal && out === sfxSched.bus ? jojoVocalBus(t, buffer.duration) : out;
-        if (!playSe(name, t, gain, output, { sampleAmp: amp })) {
+        if (!playSe(name, t, gain, out, { sampleAmp: amp })) {
           prepareSamples(kind);
-          if (jojo) playSe(JOJO_PUNCH.name, t, gain, out, { sampleAmp: JOJO_PUNCH.amp });
-          else SFX.soundABC?.(audioCtx, t, voice, out, gain * 1.8);
+          SFX.soundABC?.(audioCtx, t, voice, out, gain * 1.8);
         }
         return;
       }
@@ -318,8 +283,7 @@
       // 试听 / 兼容入口没给 dest 时也走音效总线，否则响度会和排程路径不一致。
       const out = dest || sfxBus() || audioCtx.destination;
 
-      // 本组基础素材：两组里只有太鼓有真素材（don；chord 档额外叠 ka），
-      // click 是纯合成音，base 为空即整档走 SFX_VOICES。
+      // 太鼓使用 don，同押额外叠 ka。其余合成音直接走 SFX_VOICES。
       const base = kind === "taiko" ? "don" : "";
       // 每档所需的素材序列：normal 单声、sixteenth 同素材双击、chord 同素材两次
       // （taiko 为 don + ka）。整档一起判断，避免素材 / 合成混着播。
@@ -374,8 +338,7 @@
     const kind = els.metroSound.value;
     const voices = SAMPLE_PRESETS.get(kind);
     if (voices) {
-      const sample = variant === "chord" && voices.chord ? voices.chord : voices.A;
-      await (seLoads.get(sample.name)?.promise || samplePreloads.get(kind));
+      await (seLoads.get(voices.A.name)?.promise || samplePreloads.get(kind));
       if (els.metroSound.value !== kind) return;
     }
     playSoundVariant(variant);
@@ -388,13 +351,6 @@
   function playHitSound(note, when = null, dest = null, chord = false) {
     if (!els.metroSound.value || !note) return;
     const kind = normalizedKind(els.metroSound.value);
-    if (JOJO_PRESETS.has(kind)) {
-      const holdHead = note.kind === "hold" || Number.isFinite(note.endT);
-      const dense = note.hitSoundVoice === "B" || note.hitSoundVoice === "C"
-        || (note.hitSoundVoice == null && Core.hitSoundKind?.(note.beat) === "sixteenth");
-      playSoundVariant(holdHead ? "normal" : chord ? "chord" : dense ? "sixteenth" : "normal", when, dest);
-      return;
-    }
     if (kind === "abc" || SAMPLE_PRESETS.has(kind)) {
       playSoundVariant(note.hitSoundVoice || "A", when, dest);
       return; // 同押沿用预先分配的音色。
@@ -403,8 +359,8 @@
     const beat = Number.isFinite(note.beat) ? note.beat
       : parsed && parsed.secToBeat ? parsed.secToBeat(note.t) : NaN;
     const variant = Core.hitSoundKind
-      ? Core.hitSoundKind(beat, { chord, chordSound: !!els.chordSound?.checked })
-      : chord && els.chordSound?.checked ? "chord" : "normal";
+      ? Core.hitSoundKind(beat, { chord, chordSound: true })
+      : chord ? "chord" : "normal";
     playSoundVariant(variant, when, dest);
   }
 
@@ -414,41 +370,7 @@
   // v0.6.56: 排程器只保留「下一颗待发音的游标」。切速 / 跳转时一律按音乐时钟
   // rawMediaTime() 重新二分定位，不做「已发声上界 + 140ms 后重锚」这类状态补偿：
   // 那套补偿把可听音绑在了会漂移的视觉时钟上，反而是变速后打点音错拍的来源。
-  const sfxSched = { idx: 0, timer: 0, bus: null, chain: [], vocals: null, horizon: 0.12, lastRaw: null };
-
-  function jojoVocalBus(t, duration) {
-    if (!sfxSched.vocals) {
-      const gain = audioCtx.createGain();
-      gain.connect(sfxSched.bus);
-      const filter = audioCtx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.value = 3700;
-      const wet = audioCtx.createGain();
-      wet.gain.value = 0;
-      filter.connect(wet).connect(gain);
-      const dry = audioCtx.createGain();
-      dry.connect(gain);
-      const input = audioCtx.createGain();
-      input.connect(filter);
-      input.connect(dry);
-      sfxSched.chain.push(input, filter, dry, wet, gain);
-      sfxSched.vocals = { input, dry, wet, gain, ends: [] };
-    }
-    const { input, dry, wet, gain, ends } = sfxSched.vocals;
-    while (ends.length && ends[0] <= t) ends.shift();
-    ends.push(t + duration);
-    ends.sort((a, b) => a - b);
-    for (const node of [gain, dry, wet]) node.gain.cancelScheduledValues(t);
-    const setLevel = (count, time) => {
-      const amount = Math.min(0.30, Math.max(0, count - 1) * 0.13);
-      gain.gain.setTargetAtTime(Math.max(1, count) ** -0.40, time, 0.008);
-      dry.gain.setTargetAtTime(1 - amount, time, 0.008);
-      wet.gain.setTargetAtTime(amount, time, 0.008);
-    };
-    setLevel(ends.length, t);
-    ends.forEach((end, i) => setLevel(ends.length - i - 1, end));
-    return input;
-  }
+  const sfxSched = { idx: 0, timer: 0, bus: null, chain: [], horizon: 0.12, lastRaw: null };
 
   /**
    * 音效专用输出总线（单例）：bus(preGain) → 软限幅 → 音乐总线。
@@ -464,7 +386,7 @@
       let tail = bus;
       if (audioCtx.createWaveShaper) {
         const limiter = audioCtx.createWaveShaper();
-        limiter.curve = JOJO_PRESETS.has(els.metroSound.value) ? jojoLimiterCurve() : limiterCurve();
+        limiter.curve = limiterCurve();
         // 必须 none：2x/4x 的插值过冲会让峰值反超 0dBFS，天花板保证失效。
         limiter.oversample = "none";
         bus.connect(limiter);
@@ -492,7 +414,6 @@
       }
       sfxSched.bus = null;
       sfxSched.chain = [];
-      sfxSched.vocals = null;
     }
     // 音乐时钟（<audio>.currentTime 换算的谱面时间）是唯一权威。任何视觉插值、
     // 单调下界、外推都不能参与定位，否则跳转之后打点音会整体偏移。
@@ -507,7 +428,7 @@
   let sfxTimer = 0;
   let sfxConfiguration = '';
   function sfxTimerSync(prepare = true) {
-    const configuration = `${els.metroSound.value}:${metroGain(1)}:${!!A.mode?.ownsFrame}:${!!els.chordSound?.checked}`;
+    const configuration = `${els.metroSound.value}:${metroGain(1)}:${!!A.mode?.ownsFrame}`;
     if (configuration !== sfxConfiguration) {
       sfxConfiguration = configuration;
       sfxReset();
@@ -589,17 +510,7 @@
       const next = state.notes[sfxSched.idx];
       const chord = note.groupSize > 1 || !!(next && Math.abs(next.t - note.t) < 1e-4);
       const when = Math.max(audioCtx.currentTime, audioCtx.currentTime + (note.t - now) / rate);
-      let soundingNote = note;
-      if (chord && JOJO_PRESETS.has(els.metroSound.value)) {
-        // A chord containing a hold head uses the ordinary punch once for the whole group.
-        for (let i = sfxSched.idx; i < state.notes.length && state.notes[i].t - note.t < 1e-4; i++) {
-          if (state.notes[i].kind === "hold" || Number.isFinite(state.notes[i].endT)) {
-            soundingNote = state.notes[i];
-            break;
-          }
-        }
-      }
-      playHitSound(soundingNote, when, bus, chord);
+      playHitSound(note, when, bus, chord);
     }
   }
 

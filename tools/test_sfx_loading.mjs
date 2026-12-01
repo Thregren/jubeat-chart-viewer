@@ -10,10 +10,10 @@ const source = fs.readFileSync(
   process.env.SFX_SOURCE || new URL('../jubeat_viewer/player/static/app-audio.js', import.meta.url), 'utf8');
 const settle = () => new Promise(setImmediate);
 
-const KINDS = ['click', 'taiko'];
+const KINDS = ['click', 'taiko', 'clap'];
 const VARIANTS = ['normal', 'sixteenth', 'chord'];
-// 已删除的分组（clap 拍手）与更早的非法值：normalizedKind 一律返回 ""（静音兜底）。
-const LEGACY_KINDS = ['clap', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind'];
+// 已删除的分组与更早的非法值：normalizedKind 一律返回 ""（静音兜底）。
+const LEGACY_KINDS = ['ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind'];
 
 /**
  * v5 harness：只按契约暴露的接口名造桩，不假设具体实现细节。
@@ -23,7 +23,7 @@ const LEGACY_KINDS = ['clap', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 
  *   - started / stops / filters    —— 真素材路径（playSe 建的 WebAudio 节点）。
  * 另有 bus 通道：gains / shapers 记录音效总线（preGain + 软限幅）的节点，
  * 用于断言所有发声（含试听 / 排程）都经过同一条总线，且限幅 oversample 必须是 none。
- * 旧的 clap / billy / accent / 跨组签名一律不再作为合法输入。
+ * 旧的 billy / accent / 跨组签名一律不再作为合法输入。
  */
 function player({online = true, initialContext = true, suspended = false, kind = 'taiko', taikoSamples} = {}) {
   let clock = 0, id = 0, position = 0, rawPos = 0, respond = () => ({ok: true, status: 200});
@@ -66,15 +66,14 @@ function player({online = true, initialContext = true, suspended = false, kind =
   const A = {
     resourcePath: value => value,
     frontVersion: () => 'test',
-    els: {metroSound: {value: kind}, metroVolume: {value: '100'}, rate: {value: '1'},
-      chordSound: {checked: false}},
+    els: {metroSound: {value: kind}, metroVolume: {value: '100'}, rate: {value: '1'}},
     // 打点回归只关心排程时刻 / 音乐时钟，不关心档位分类：统一落在 normal 单发上，
     // 避免 v3 的 16 分档「双击」让「一发 = 一个 start」的计数漂移。
     state: {playing: false, notes: [{t: .1}], _parsed: {secToBeat: () => 0}},
     master: () => null, requestPaint() {}, rawMediaTime: () => rawPos, currentMediaTime: () => position,
   };
 
-  // —— window.JubeatSfx：两组 × 三档，全部记录调用次数与收到的 gain ——
+  // —— window.JubeatSfx：记录各组各档位的调用次数与收到的 gain ——
   function voice(kind, variant) {
     return (_ctx, t, gain, dest) => {voiceCalls.push({kind, variant, t, gain, dest});};
   }
@@ -85,7 +84,6 @@ function player({online = true, initialContext = true, suspended = false, kind =
   }
   const Sfx = {noiseBuffer: () => ({}), SFX_VOICES, SFX_LEVELS};
   // 具名导出也汇入同一记录：回落无论走 SFX_VOICES 表还是走具名函数都能被观测到。
-  // 「拍手」组（soundClap / soundClap16 / soundClapChord）已随分组删除，不再暴露。
   const namedMap = {
     soundClick: ['click', 'normal'], soundClick16: ['click', 'sixteenth'], soundClickChord: ['click', 'chord'],
     soundDon: ['taiko', 'normal'], soundKa: ['taiko', 'normal'], soundKa16: ['taiko', 'sixteenth'],
@@ -328,7 +326,7 @@ test('素材缺失（404）时整档回落到本组 SFX_VOICES 合成音', async
   }
 });
 
-test('响度统一：三档 / 两组收到的 gain 完全一致', () => {
+test('响度统一：所有合成音档位收到的 gain 完全一致', () => {
   const allGains = [];
   for (const kind of KINDS) {
     const h = player({kind});
@@ -347,8 +345,7 @@ test('响度统一：三档 / 两组收到的 gain 完全一致', () => {
     allGains.push(...h.voiceCalls.map(c => c.gain));
   }
   assert.ok(Math.max(...allGains) - Math.min(...allGains) < 1e-9,
-    '两组之间也必须使用同一个 gain');
-  assert.deepEqual([...new Set(KINDS)].sort(), ['click', 'taiko'], '音色组只剩 click / taiko');
+    '各组之间也必须使用同一个 gain');
 });
 
 test('每组三档只调用本组 voice，不出现跨组签名', () => {
@@ -363,9 +360,6 @@ test('每组三档只调用本组 voice，不出现跨组签名', () => {
         `${kind}.${v} 必须由本组 voice 承担`);
     }
     assert.ok(h.voiceCalls.every(c => c.kind === kind), `${kind}: 不得调用别的组 voice`);
-    // 「拍手」组已删除：voice 调用里绝不能再出现 clap 这个 key。
-    assert.deepEqual([...new Set(h.voiceCalls.map(c => c.kind))], [kind],
-      `${kind}: voiceCalls 的 kind 只能有 click / taiko`);
     assert.equal(h.forbiddenCalls.length, 0,
       '不得再调用 soundSixteenthMark / soundChord / soundNyan 跨组签名');
   }
@@ -401,32 +395,26 @@ test('素材路径与合成路径电平对齐：SAMPLE_AMP 校准值 1.409', () 
   assert.doesNotMatch(src, /gain\s*\*\s*2\.2/, '不得再使用未校准的 2.2 倍放大');
 });
 
-test('同押一批只发一次；开关打开走 chord，关闭时沿用节奏档', async () => {
+test('同押一批只发一次，旧页面上的关闭值不影响独立同押档', async () => {
   const h = player();
   h.respond(() => ({ok: false, status: 404}));
+  h.A.els.chordSound = {checked: false};
   h.A.state.notes = [
-    {t: 1.01, beat: 0.5, groupSize: 2},
-    {t: 1.01, beat: 0.5, groupSize: 2},
+    {t: 1.01, beat: 0.25, groupSize: 2},
+    {t: 1.01, beat: 0.25, groupSize: 2},
   ];
   h.position(1);
   h.A.setPlaying(true); await settle();
   h.voiceCalls.length = 0;
   h.tick();
-  assert.equal(h.voiceCalls.length, 1, '关闭时一批同押只发一发');
-  assert.equal(h.voiceCalls[0].variant, 'normal', '关闭时沿用节奏档（normal）');
-
-  h.voiceCalls.length = 0;
-  h.A.els.chordSound.checked = true;
-  h.A.prepareSfx({unlock: true, retry: true}); await settle();
-  h.tick();
-  assert.equal(h.voiceCalls.length, 1, '开启时一批同押仍只响一次');
-  assert.equal(h.voiceCalls[0].variant, 'chord', '开启时改为 chord 档');
-  assert.equal(h.forbiddenCalls.length, 0, 'chord 不得再回落到跨组三音和弦签名');
+  assert.equal(h.voiceCalls.length, 1);
+  assert.equal(h.voiceCalls[0].variant, 'chord');
+  assert.equal(h.forbiddenCalls.length, 0);
 });
 
 // ===================== v5 契约：兜底 / 无交替 / 总线 =====================
 
-test('normalizedKind 兜底：clap / billy / nyan 等非法 kind 不出声、不抛错', () => {
+test('normalizedKind 兜底：billy / nyan 等非法 kind 不出声、不抛错', () => {
   for (const bad of LEGACY_KINDS) {
     const h = player();
     h.respond(() => ({ok: false, status: 404}));
@@ -445,16 +433,14 @@ test('normalizedKind 兜底：clap / billy / nyan 等非法 kind 不出声、不
   }
 });
 
-test("已删除的「拍手」组：metroSound = 'clap' 时打点音静音，不抛错", () => {
-  const h = player();
-  h.respond(() => ({ok: false, status: 404}));
-  h.A.els.metroSound.value = 'clap';
-  h.voiceCalls.length = 0;
-  assert.doesNotThrow(() => h.A.playHitSound({t: 0.25, beat: 0.25}));
-  assert.equal(h.started.length, 0, 'clap 不得播放采样');
-  assert.equal(h.voiceCalls.length, 0, 'clap 不得调用任何合成 voice');
-  assert.equal(h.forbiddenCalls.length, 0, 'clap 不得回落到任何具名签名');
-  assert.equal(h.shapers.length, 0, '静音时不应建立音效总线');
+test('拍手可直接试听，打点也使用拍手音色', async () => {
+  const h = player({kind: 'clap'});
+  h.A.prepareSfx(); await h.A.previewSfx();
+  h.A.playHitSound({t: 0.25, beat: 0.25});
+  assert.deepEqual(h.voiceCalls.map(({kind, variant}) => [kind, variant]), [
+    ['clap', 'normal'], ['clap', 'sixteenth'],
+  ]);
+  assert.equal(h.requests.length, 0, '拍手无需加载音频素材');
 });
 
 test('prepareSfx 按组预载：click 是纯合成音不查素材，taiko 预载 don + ka', async () => {
@@ -467,7 +453,7 @@ test('prepareSfx 按组预载：click 是纯合成音不查素材，taiko 预载
   assert.equal(taiko.A.seState().don, 'sample');
   assert.equal(taiko.A.seState().ka, 'sample');
   assert.ok(!taiko.requests.some(r => /\/clap\./.test(String(r.url))),
-    'taiko 组不得预载已删除的拍手素材');
+    'taiko 组不需要拍手素材');
 });
 
 test('playMetro 忽略 accent：true / false 都播 normal，不再交替', () => {

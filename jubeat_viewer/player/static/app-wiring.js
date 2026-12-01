@@ -193,13 +193,6 @@
         store(STORAGE.metroVolume, els.metroVolume.value);
         A.prepareSfx({ unlock: true });
       });
-      // 分享页是早期生成的静态页，没有这个后加的控件；用可选链跳过，
-      // 否则整段 bindEvents 会在分享页中途抛错，后面的控件全部绑不上。
-      els.chordSound?.addEventListener("change", () => {
-        store(STORAGE.chordSound, els.chordSound.checked ? "1" : "0");
-        A.prepareSfx({ unlock: true, retry: true });
-        if (els.chordSound.checked && els.metroSound.value) A.previewSfx("chord");
-      });
       els.showCombo.addEventListener("change", () => {
         store(STORAGE.showCombo, els.showCombo.checked ? "1" : "0");
       });
@@ -290,7 +283,6 @@
         autoPreview: store(STORAGE.autoPreview),
         metroSound: store(STORAGE.metroSound),
         metroVolume: store(STORAGE.metroVolume),
-        chordSound: store(STORAGE.chordSound),
         showCombo: store(STORAGE.showCombo),
         firstMarker: store(STORAGE.firstMarker),
         showNumbers: store(STORAGE.showNumbers),
@@ -313,11 +305,9 @@
         holdFilter: store(STORAGE.holdFilter),
       };
       els.autoPreview.checked = !recording && (saved.autoPreview == null || textOf(saved.autoPreview) === "1");
-      // v5 已删除「拍手」组：旧值 clap、更早的 billy / nyan 以及手改过的其它非法值
-      // 统一迁移为 "click"（点击）并写回，避免升级后下拉框落到「关」、音效突然静音。
-      // 必须先迁移再 restoreSelectValue —— 后者只在 option 存在时才赋值，传脏值会什么都不做。
+      // 旧分组及其它非法值迁移到「点击」，再恢复下拉框。
       let metroSound = saved.metroSound == null ? null : textOf(saved.metroSound);
-      if (metroSound != null && !["", "abc", "ub-v2", "ub-ora", "star-platinum", "dio", "click", "taiko"].includes(metroSound)) {
+      if (metroSound != null && !["", "abc", "ub-v2", "click", "taiko", "clap"].includes(metroSound)) {
         metroSound = "click";
         store(STORAGE.metroSound, "click");
       }
@@ -325,9 +315,6 @@
       if (!recording && QUERY.get("sfx") === "abc") els.metroSound.value = "abc";
       els.metroVolume.value = String(window.JubeatCore.soundEffectVolume(saved.metroVolume));
       const savedSettingsVersion = Number(store(STORAGE.settingsVersion)) || 0;
-      if (els.chordSound) {
-        els.chordSound.checked = saved.chordSound == null || textOf(saved.chordSound) === "1";
-      }
       // 设置版本 2：「总连击 / marker 顺序数字」改为默认打开。
       // 老版本存过 0 的浏览器也吃一次新默认值（只忽略一次，之后照旧记住用户的选择）。
       // 设置版本 4：marker 默认动画速度改为 0.8×。

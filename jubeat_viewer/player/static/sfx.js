@@ -4,14 +4,9 @@
  * 单独一个文件是为了能脱离播放器单独测试：用 OfflineAudioContext 渲染，
  * 量一下峰值/RMS 就知道有没有声音（见 tools/sfx-test.html 的用法）。
  *
- * v5：两组音色（click 点击 / taiko 太鼓）× 三档
- * （normal 普通 / sixteenth 16 分及更密 / chord 同押）共 6 个 voice。
- * 「拍手」组已按用户要求删除（v4 误删了「点击」，这里换回来），
- * 旧设置（clap / billy / nyan 等）会迁移到点击组。
- * 三档一律由本组同族音色派生 —— 靠音高 / 时长 / 重复次数 / 频谱拉开差异，
- * 不再有跨组统一的「16 分签名」「三音和弦」贴片；也不再按拍位交替播两个音。
+ * 点击和太鼓各有普通、16 分及更密、同押三档。拍手沿用 v0.6.40 的合成音，三档共用。
  *
- * 响度统一：所有 voice 以传入的 gain 为唯一幅度基准，先乘该档在 SFX_LEVELS
+ * 点击和太鼓以传入的 gain 为幅度基准，先乘该档在 SFX_LEVELS
  * 里的结构响度补偿系数，多声部（双击 / 齐拍 / 和弦）再按 1/sqrt(n) 缩放每声，
  * 避免叠加变响；各档位绝不靠音量区分。SFX_LEVELS 在函数运行时读取，
  * 离线实测后改表即生效（响度可控、可测）。
@@ -199,6 +194,42 @@
     o.stop(t + c.tStop);
   }
 
+  /** v0.6.40 的拍手：四连击噪声、拖尾和短低频。 */
+  function soundClap(ctx, t, gain, dest) {
+    const out = dest || ctx.destination;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(ctx, 0.35);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1250;
+    bp.Q.value = 0.8;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 600;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    for (const [dt, amp] of [[0, 1], [0.010, 0.9], [0.021, 0.78], [0.033, 0.62]]) {
+      g.gain.setValueAtTime(gain * amp * 1.7, t + dt);
+      g.gain.exponentialRampToValueAtTime(gain * 0.05, t + dt + 0.018);
+    }
+    g.gain.setValueAtTime(gain * 0.55, t + 0.05);              // 拖尾
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    src.connect(bp).connect(hp).connect(g).connect(out);
+    src.start(t);
+    src.stop(t + 0.3);
+
+    const o = ctx.createOscillator();                          // 手掌空腔的低频厚度
+    o.type = "triangle";
+    o.frequency.setValueAtTime(330, t);
+    o.frequency.exponentialRampToValueAtTime(170, t + 0.07);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(gain * 0.4, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    o.connect(og).connect(out);
+    o.start(t);
+    o.stop(t + 0.12);
+  }
+
   /**
    * 点击族核：一个极短起击 + 指数收尾的方波单音，电子「嗒」。
    * 三档共用这一个声源，靠音高 / 时长 / 发声次数 / 音程派生：
@@ -264,8 +295,9 @@
     soundDon(ctx, t, gain, dest);
   }
 
-  /** 两组 × 三档的 voice 函数引用表（app-audio.js / 测试依赖）。 */
+  /** 音色与档位对应的合成函数。 */
   const SFX_VOICES = {
+    clap:   { normal: soundClap,       sixteenth: soundClap,     chord: soundClap },
     click:  { normal: soundClick,      sixteenth: soundClick16,  chord: soundClickChord },
     taiko:  { normal: soundDon,        sixteenth: soundKa16,     chord: soundTaikoChord },
   };

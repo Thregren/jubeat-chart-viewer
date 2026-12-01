@@ -12,6 +12,8 @@
   const COMMON_DIVISIONS = [1, 2, 3, ...STANDARD_DIVISIONS];
   const DENSE_DIVISIONS = [16, 24, 32, 48];
   const BARLINE_DIVISIONS = [...STANDARD_DIVISIONS, ...DENSE_DIVISIONS];
+  const DISPLAY_DIVISIONS = 4;
+  const RHYTHM_REST = "－";
   const TRANSCRIPTION_GRID_SECONDS = 0.015;
   const TRANSCRIPTION_GRID_BEATS = 1 / 24;
   const EPS = 1e-8;
@@ -286,34 +288,27 @@
     return String(Number(value.toFixed(6)));
   }
 
-  function rhythmTokens(row) {
-    if (!row.slots) {
-      return row.offsets.map(({ label, beat }) => `${label}@${formatNumber(beat)}`);
+  function rhythmPositions(row) {
+    const size = Math.max(1, Math.ceil(row.length * DISPLAY_DIVISIONS - EPS));
+    const positions = Array.from({ length: size }, () => []);
+    const addHit = (label, beat) => {
+      const index = Math.floor(beat * DISPLAY_DIVISIONS + EPS);
+      positions[Math.max(0, Math.min(size - 1, index))].push(label);
+    };
+    if (row.slots) {
+      row.slots.forEach((label, index) => {
+        if (label !== null) addHit(label, index / row.division);
+      });
+    } else {
+      for (const { label, beat } of row.offsets) addHit(label, beat);
     }
-    const tokens = [];
-    let rests = 0;
-    for (const slot of row.slots) {
-      if (slot === null) {
-        rests++;
-        continue;
-      }
-      if (rests) tokens.push(rests);
-      tokens.push(slot);
-      rests = 0;
-    }
-    if (rests) tokens.push(rests);
-    return tokens;
-  }
-
-  function formatRhythmToken(token) {
-    if (typeof token !== "number") return token;
-    return token === 1 ? "－" : `－×${token}`;
+    return positions.map(hits => hits.length ? hits : [RHYTHM_REST]);
   }
 
   function formatMeasure(measure) {
     const lines = [];
     const bars = measure.rhythm.map(row => {
-      const bar = `|${rhythmTokens(row).map(formatRhythmToken).join(row.slots ? "" : " ")}|`;
+      const bar = `|${rhythmPositions(row).flat().join("")}|`;
       return row.length === 1 ? bar : `${bar}  (${formatNumber(row.length)} 拍)`;
     });
     for (let row = 0; row < Math.max(4, bars.length); row++) {
@@ -332,5 +327,5 @@
     return lines.join("\n");
   }
 
-  return { create, rhythmTokens, formatRhythmToken, formatMeasure };
+  return { create, rhythmPositions, RHYTHM_REST, formatMeasure };
 });

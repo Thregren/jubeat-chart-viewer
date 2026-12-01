@@ -98,11 +98,12 @@ try {
   assert.equal(exactRequests, 1, 'The open MEMO and density share one exact event response across a panel close');
   assert.equal(bscName, '数字谱 _ テスト - BSC.txt');
   assert.match(bsc, /BSC 4\nBPM 120/);
-  assert.match(bsc, /\|①②－×4\|/);
-  assert.match(bsc, /－×N 表示连续 N 个空格/);
+  assert.match(bsc, /\|①②－－－\|/);
+  assert.doesNotMatch(bsc, /－×/);
   assert.match(bsc, /\(0.5 拍\)/);
-  assert.equal(await page.locator('.memo-measure .memo-beat-slots').first().textContent(), '①②－×4');
-  assert.equal(await page.locator('.memo-measure .memo-beat-slots').first().locator('[title="空 4 格"]').count(), 1);
+  const firstBeat = page.locator('.memo-measure .memo-beat-slots').first();
+  assert.equal(await firstBeat.textContent(), '①②－－－');
+  assert.equal(await firstBeat.locator('.memo-slot-group').textContent(), '①②');
 
   await page.getByRole('tab', { name: 'EXT10' }).click();
   await page.waitForFunction(() => !document.getElementById('btnDownloadMemo').disabled);

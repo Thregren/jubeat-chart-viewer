@@ -88,8 +88,8 @@
       [code, singleLine(difficulty.level)].filter(Boolean).join(" "),
       `BPM ${bpm}`,
       "",
-      "每条节奏横栏为一拍，括号标出不足一拍的长度。@ 后为该拍内的拍数偏移。",
-      "－表示一个空格，－×N 表示连续 N 个空格。",
+      "每条节奏横栏为一拍，括号标出不足一拍的长度。",
+      "每拍用四个位置表示大致节奏，－表示空位。同一位置的音符按先后排列。",
     ];
     if (memo.barlineSource === "four-beat") lines.push("小节线按每四拍划分。");
     for (const measure of memo.measures) {
@@ -173,14 +173,19 @@
     const rhythm = element("div", "memo-rhythm");
     measure.rhythm.forEach((row, index) => {
       const line = element("div", "memo-beat");
-      const length = row.length === 1 ? "" : `（${Number(row.length.toFixed(6))} 拍）`;
-      line.append(element("span", "memo-beat-number", `${index + 1}${length}`));
+      line.append(element("span", "memo-beat-number", index + 1));
       const slots = element("div", "memo-beat-slots");
-      for (const token of Memo.rhythmTokens(row)) {
-        const rest = typeof token === "number";
-        const slot = element("span", rest ? "memo-slot" : "memo-slot memo-slot-hit", Memo.formatRhythmToken(token));
-        if (rest) slot.title = `空 ${token} 格`;
-        slots.append(slot);
+      for (const position of Memo.rhythmPositions(row)) {
+        const group = position.length > 1 ? element("span", "memo-slot-group") : slots;
+        for (const token of position) {
+          const className = token === Memo.RHYTHM_REST ? "memo-slot" : "memo-slot memo-slot-hit";
+          group.append(element("span", className, token));
+        }
+        if (group !== slots) slots.append(group);
+      }
+      if (row.length !== 1) {
+        const length = Number(row.length.toFixed(6));
+        slots.append(element("span", "memo-beat-length", `（${length} 拍）`));
       }
       line.append(slots);
       rhythm.append(line);

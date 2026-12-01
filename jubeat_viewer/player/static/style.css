@@ -786,10 +786,12 @@ button:focus-visible,
 }
 .memo-rhythm { display: grid; gap: 3px; margin-top: 6px; font: 11px/1.3 var(--mono); }
 .memo-beat { display: flex; align-items: flex-start; gap: 4px; }
-.memo-beat-number { color: var(--muted); flex-shrink: 0; }
+.memo-beat-number { color: var(--muted); flex-shrink: 0; min-width: 1ch; }
 .memo-beat-slots { display: flex; flex-wrap: wrap; min-width: 0; }
-.memo-slot { color: var(--muted); min-width: 1em; text-align: center; overflow-wrap: anywhere; }
+.memo-slot-group { display: flex; flex-wrap: wrap; max-width: 100%; }
+.memo-slot { color: var(--muted); min-width: 1em; text-align: center; white-space: nowrap; }
 .memo-slot-hit { color: var(--ink); font-weight: 700; }
+.memo-beat-length { color: var(--muted); }
 #btnMemo[aria-expanded="true"] { color: var(--amber); border-color: var(--amber); }
 @container (max-width: 850px) {
   .memo-panel { background: color-mix(in srgb, var(--cabinet) 78%, transparent); }

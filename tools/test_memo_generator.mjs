@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { create, rhythmTokens, formatRhythmToken, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
+const { create, rhythmPositions, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
 const chartAt = (note, time = [{ beat: 0, bpm: 120 }]) => ({ time, note });
 
 test('chooses grids per beat and splits the 4×4 diagram when a pad repeats', () => {
@@ -20,7 +20,7 @@ test('chooses grids per beat and splits the 4×4 diagram when a pad repeats', ()
   assert.equal(measure.frames.length, 2);
   assert.deepEqual(measure.frames[0].slice(0, 4), [null, '①', '①', null]);
   assert.equal(measure.frames[1][1], '②');
-  assert.match(formatMeasure(measure), /\|－①－×2\|/);
+  assert.match(formatMeasure(measure), /\|－①－－\|/);
 });
 
 test('retains a truncated last beat and restarts the next section at its own barline', () => {
@@ -30,6 +30,7 @@ test('retains a truncated last beat and restarts the next section at its own bar
   assert.equal(first.length, 3.5);
   assert.deepEqual(first.rhythm.at(-1).slots, ['①', '②']);
   assert.equal(first.rhythm.at(-1).division, 4);
+  assert.match(formatMeasure(first), /\|①②\|  \(0\.5 拍\)/);
   assert.equal(second.start, 3.5);
   assert.equal(second.rhythm[0].slots[0], '①');
 });
@@ -59,6 +60,7 @@ test('preserves exact times when an estimated grid cannot fit distinct strikes',
   assert.equal(measure.frames.length, 2);
   assert.equal(measure.groups[0].chartSeconds, 0.13);
   assert.equal(measure.rhythm[0].offsets.length, 2);
+  assert.match(formatMeasure(measure), /\|－①②－－\|/);
 });
 
 test('uses original arcade barlines, exact strike ticks and the encoded hold tip', () => {
@@ -91,18 +93,31 @@ test('uses the smallest exact grid for sparse quarter, eighth and triplet rows',
   assert.deepEqual(measure.rhythm.map(row => row.slots), [
     ['①'], [null, '②'], [null, null, '③'], [null],
   ]);
-  assert.match(formatMeasure(measure), /\|－×2③\|/);
+  assert.deepEqual(measure.rhythm.map(row => rhythmPositions(row).flat().join('')), [
+    '①－－－', '－－②－', '－－③－', '－－－－',
+  ]);
 });
 
-test('keeps one dash for an isolated rest and counts each longer run independently', () => {
-  const slots = [null, '①', null, null, '②', null, '③', null, null, null, null, null];
-  const row = { slots, length: 1 };
-  const tokens = rhythmTokens(row);
-  assert.deepEqual(tokens, [1, '①', 2, '②', 1, '③', 5]);
-  assert.equal(tokens.map(formatRhythmToken).join(''), '－①－×2②－③－×5');
-  assert.deepEqual(tokens.flatMap(token => typeof token === 'number' ? Array(token).fill(null) : [token]), slots);
-  assert.deepEqual(rhythmTokens({ slots: [null] }), [1]);
-  assert.deepEqual(rhythmTokens({ slots: [null, null, null] }), [3]);
+test('shows one dash per empty display position and keeps all dense hits in order', () => {
+  const [measure] = create(chartAt([
+    { beat: 0, index: 0 },
+    { beat: 1 / 32, index: 1 },
+    { beat: 1 / 2, index: 2 },
+    { beat: 31 / 32, index: 3 },
+  ])).measures;
+  assert.equal(measure.rhythm[0].division, 32);
+  assert.deepEqual(rhythmPositions(measure.rhythm[0]), [['①', '②'], ['－'], ['③'], ['④']]);
+  assert.match(formatMeasure(measure), /\|①②－③④\|/);
+  assert.doesNotMatch(formatMeasure(measure), /×/);
+});
+
+test('keeps multi-character labels intact in a shared rhythm position', () => {
+  const note = Array.from({ length: 24 }, (_, index) => ({ beat: index / 32, index: index % 16 }));
+  const [measure] = create(chartAt(note)).measures;
+  assert.deepEqual(rhythmPositions(measure.rhythm[0])[2], [
+    '⑰', '⑱', '⑲', '⑳', '[21]', '[22]', '[23]', '[24]',
+  ]);
+  assert.match(formatMeasure(measure), /⑰⑱⑲⑳\[21\]\[22\]\[23\]\[24\]－\|/);
 });
 
 const estimatedVideo = note => ({

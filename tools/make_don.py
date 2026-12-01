@@ -22,7 +22,6 @@
 from __future__ import annotations
 
 import argparse
-import struct
 import wave
 from pathlib import Path
 

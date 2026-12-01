@@ -41,7 +41,11 @@ try {
     route.fulfill({ json: { songs: [song], versions: ['jubeat'] } }));
   await page.route('**/songs/shared/BSC.json', route => route.fulfill({ json: chart }));
   let handleExact = route => route.fulfill({ json: events });
-  await page.route('**/songs/shared/exact.json', route => handleExact(route));
+  let exactRequests = 0;
+  await page.route('**/songs/shared/exact.json', route => {
+    exactRequests++;
+    return handleExact(route);
+  });
   await page.goto(base.href);
   const toggle = page.getByRole('button', { name: '数字谱', exact: true });
   const memoPanel = page.locator('#memoPanel');
@@ -78,9 +82,20 @@ try {
   assert(desktopMemo.cells.every(cell => cell.fontSize >= 18), 'Desktop MEMO pad numbers are larger');
   assert.equal(desktopMemo.rhythmFont, 13);
 
+  let releaseExact;
+  const exactGate = new Promise(resolve => { releaseExact = resolve; });
+  handleExact = async route => {
+    await exactGate;
+    return route.fulfill({ json: events }).catch(() => {});
+  };
   await page.getByRole('tab', { name: 'BSC4' }).click();
   await page.waitForFunction(() => !document.getElementById('btnShare').disabled);
+  await page.locator('#btnCloseMemo').click();
+  await toggle.click();
+  releaseExact();
   const [bscName, bsc] = await download();
+  await page.waitForFunction(() => JubeatApp.state.arcadeDensity !== null);
+  assert.equal(exactRequests, 1, 'The open MEMO and density share one exact event response across a panel close');
   assert.equal(bscName, '数字谱 _ テスト - BSC.txt');
   assert.match(bsc, /BSC 4\nBPM 120/);
   assert.match(bsc, /\|①②－×4\|/);

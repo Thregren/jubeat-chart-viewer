@@ -66,11 +66,6 @@ def encode_options() -> list[str]:
 _LOCKS = tuple(threading.Lock() for _ in range(64))
 _ENCODE_SLOTS = threading.BoundedSemaphore(2)
 
-def configure_jobs(jobs: int) -> None:
-    """Configure before starting build workers; keep encoders separately bounded."""
-    global _ENCODE_SLOTS
-    _ENCODE_SLOTS = threading.BoundedSemaphore(max(1, min(8, jobs)))
-
 _VERSION_LOCK = threading.Lock()
 
 _ffmpeg_path: str | None | bool = False      # False = 还没查过
@@ -118,15 +113,6 @@ def describe() -> str:
 def looks_like_opus(data: bytes) -> bool:
     """Ogg Opus 的第一页紧跟着 OpusHead，前 128 字节里必然能看到。"""
     return b"OpusHead" in data[:128]
-
-
-def file_is_opus(path: Path) -> bool:
-    """落盘文件是不是 Ogg Opus（只读前 128 字节）。"""
-    try:
-        with open(path, "rb") as fh:
-            return looks_like_opus(fh.read(128))
-    except OSError:
-        return False
 
 
 def _cache_file(cache_dir: Path, data: bytes) -> Path:

@@ -23,9 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import unicodedata
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent

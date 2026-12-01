@@ -5,9 +5,7 @@ const { pipeline } = require("node:stream");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// 和安卓 LocalServer.MIME 是同一张表：两端各自内联（不想为它引入构建期代码生成），
-// 但键集合必须完全一致，否则同一个文件在两端 Content-Type 不同。
-// 以前桌面多 .caf/.webm、安卓多 .txt，现在并集：22 个键。
+// Keep Content-Type mappings aligned with Android's LocalServer.MIME.
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -37,13 +35,8 @@ const MIME = {
 /**
  * 解析单段 Range，返回闭区间 [start, end]；不支持 / 非法返回 null（调用方回整文件 200）。
  *
- * 三份实现（这里 / Python 开发服务器 media.parse_range / PHP deploy/php）必须是同一套
- * 语义，否则同一个音频文件在三种部署下对 Seek 的表现会不一样。以前这里有三个漏洞：
- *   - `bytes=500`（没有短横线）被当成 `500-`：Python / PHP 都判非法，只有这里放行
- *   - `bytes=10-x`（结束位置不是数字）被当成「到文件尾」：parseInt 得到 NaN，
- *     又被 `Number.isFinite` 兜回 size-1，于是把脏请求当合法请求发了 206
- * 现在统一成：必须恰好一个 `-`、两侧要么是纯数字要么为空，且 `start <= end`。
- * 一致性由 tools/test_range.py 用同一张用例表跑三份实现来守。
+ * 两侧为纯数字或空，且须满足 `start <= end`。
+ * tools/test_range.py 对照 Electron、Python 和 PHP 的 Range 实现。
  */
 function parseRange(header, size) {
   const raw = typeof header === "string" ? header.trim() : "";
@@ -200,37 +193,41 @@ function serve(rootDir, options = {}) {
     // its callback; reject it before any filesystem operation.
     if (rel.includes("\0")) return fail(res, 400, "bad request");
     if (rel === "/" || rel === "") rel = "/index.html";
-    const useFrontend = frontend && (rel === '/index.html' ||
-      (rel.startsWith('/static/') && !rel.slice(8).includes('/') &&
-       fs.existsSync(path.join(frontend, rel))));
-    const activeRoot = useFrontend ? frontend : root;
-    const target = resolveSafe(activeRoot, rel);
-    if (!target) return fail(res, 403, "forbidden");
-    fs.realpath(target, (pathError, resolved) => {
-      if (pathError) return fail(res, 404, "404");
-      const relative = path.relative(activeRoot, resolved);
-      if (relative.startsWith("..") || path.isAbsolute(relative)) return fail(res, 403, "forbidden");
-    fs.stat(resolved, (err, stat) => {
-      if (err || !stat.isFile()) return fail(res, 404, "404");
-      const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
-      const headers = {
-        ...BASE_HEADERS,
-        "Content-Type": type,
-        "Accept-Ranges": "bytes",
-        "Cache-Control": cacheControl(rel),
-      };
-      const range = parseRange(req.headers.range, stat.size);
-      if (!range) {
-        return sendFile(req, res, resolved, { ...headers, "Content-Length": stat.size }, 200);
-      }
-      const [start, end] = range;
-      return sendFile(req, res, resolved, {
-        ...headers,
-        "Content-Range": `bytes ${start}-${end}/${stat.size}`,
-        "Content-Length": end - start + 1,
-      }, 206, { start, end });
-    });
-    });
+    function serveFrom(activeRoot) {
+      if (res.destroyed) return;
+      const target = resolveSafe(activeRoot, rel);
+      if (!target) return fail(res, 403, "forbidden");
+      fs.realpath(target, (pathError, resolved) => {
+        if (pathError) return fail(res, 404, "404");
+        const relative = path.relative(activeRoot, resolved);
+        if (relative.startsWith("..") || path.isAbsolute(relative)) return fail(res, 403, "forbidden");
+        fs.stat(resolved, (err, stat) => {
+          if (err || !stat.isFile()) return fail(res, 404, "404");
+          const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
+          const headers = {
+            ...BASE_HEADERS,
+            "Content-Type": type,
+            "Accept-Ranges": "bytes",
+            "Cache-Control": cacheControl(rel),
+          };
+          const range = parseRange(req.headers.range, stat.size);
+          if (!range) {
+            return sendFile(req, res, resolved, { ...headers, "Content-Length": stat.size }, 200);
+          }
+          const [start, end] = range;
+          return sendFile(req, res, resolved, {
+            ...headers,
+            "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+            "Content-Length": end - start + 1,
+          }, 206, { start, end });
+        });
+      });
+    }
+    if (frontend && rel.startsWith('/static/') && !rel.slice(8).includes('/')) {
+      fs.access(path.join(frontend, rel), err => serveFrom(err ? root : frontend));
+    } else {
+      serveFrom(frontend && rel === '/index.html' ? frontend : root);
+    }
   });
   server.maxConnections = 48;
   server.requestTimeout = 30000;

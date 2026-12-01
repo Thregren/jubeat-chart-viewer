@@ -2,7 +2,6 @@
 from html.parser import HTMLParser
 from pathlib import Path
 import argparse
-import os
 import re
 import sys
 from urllib.parse import unquote, urlsplit

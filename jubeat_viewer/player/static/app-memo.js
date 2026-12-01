@@ -42,10 +42,10 @@
     status.hidden = !message;
   }
 
-  function setChart(song, difficulty, chart, parsed) {
+  function setChart(song, difficulty, chart, parsed, readExact) {
     requests.cancel();
     cancelWindow();
-    selection = chart ? { song, difficulty, chart, parsed } : null;
+    selection = chart ? { song, difficulty, chart, parsed, readExact } : null;
     memo = null;
     cards = [];
     mountedLights.clear();
@@ -62,18 +62,14 @@
   }
 
   async function makeMemo(selected, signal) {
-    const { song, difficulty, chart, parsed } = selected;
-    const path = song.assets?.[`exact:${difficulty.code}`];
-    if (path) {
+    const { chart, parsed, readExact } = selected;
+    if (readExact) {
       try {
-        const response = await fetch(A.resourcePath(A.encPath(path)), { signal });
-        if (response.ok) {
-          const events = await Runtime.readJSON(response);
-          const memo = Memo.create(chart, { events });
-          const actionCount = memo.measures.reduce((total, measure) =>
-            measure.groups.reduce((count, group) => count + group.actions.length, total), 0);
-          if (memo.originStatus === "arcade" && actionCount === parsed.nTotal) return memo;
-        }
+        const events = await readExact(signal);
+        const memo = Memo.create(chart, { events });
+        const actionCount = memo.measures.reduce((total, measure) =>
+          measure.groups.reduce((count, group) => count + group.actions.length, total), 0);
+        if (memo.originStatus === "arcade" && actionCount === parsed.nTotal) return memo;
       } catch {
         // The exact event file is optional. The loaded chart can still be exported.
       }

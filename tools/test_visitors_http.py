@@ -2,6 +2,63 @@
 import argparse, concurrent.futures, http.client, json, os, pathlib, shutil, socket, subprocess, tempfile, time, sqlite3, hashlib
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 
+def check_catalog_cache(catalog, versions, db_path, request, cookie):
+    def select(song):
+        return request({'event':'song','song':song,'chart':'EXT'},cookie)[0]
+
+    def cache_state():
+        with sqlite3.connect(db_path) as db:
+            return dict(db.execute("SELECT key,value FROM meta WHERE key LIKE 'catalog%'"))
+
+    def part(song):
+        return json.dumps({'songs':[{'id':song,'title':song,'charts':[{'code':'EXT'}]}]}).encode()
+
+    def alias(content):
+        return versions/f"part.{hashlib.sha256(content).hexdigest()[:20]}.json"
+
+    def publish(*files):
+        data={'songs':[],'versionIndexes':[f'data/versions/{file.name}' for file in files]}
+        data['catalogRevision']=hashlib.sha256(json.dumps(data).encode()).hexdigest()[:20]
+        draft=catalog.with_suffix('.new')
+        draft.write_text(json.dumps(data))
+        draft.replace(catalog)
+
+    # An incomplete content-addressed release keeps checking for missing parts.
+    first, second = part('release/first'), part('release/second')
+    a, b = alias(first), alias(second)
+    a.write_bytes(first)
+    publish(a,b)
+    assert select('release/first')==200 and select('release/second')==422
+    assert cache_state()['catalog:manifest']==''
+    b.write_bytes(second)
+    assert select('release/second')==200
+    stable=cache_state()
+    assert stable['catalog:manifest'] and stable['catalog:sources']==''
+    assert select('release/first')==200 and cache_state()==stable
+
+    # An old database has its rows and signature but no manifest key.
+    with sqlite3.connect(db_path) as db:
+        db.execute("DELETE FROM meta WHERE key='catalog:manifest'")
+        db.execute("UPDATE meta SET value=? WHERE key='catalog:sources'",
+                   (json.dumps([str(catalog),str(a),str(b)]),))
+    assert select('release/second')==200 and cache_state()==stable
+
+    publish(b)
+    assert select('release/first')==422 and select('release/second')==200
+    assert cache_state()['catalog']!=stable['catalog']
+    publish(a,b)
+    assert select('release/first')==200
+
+    # A revision and a hash-like name alone cannot authorize the fast path.
+    fake=versions/('part.'+'0'*20+'.json')
+    fake.write_bytes(first)
+    publish(fake)
+    assert select('release/first')==200 and cache_state()['catalog:manifest']==''
+    draft=fake.with_suffix('.new')
+    draft.write_bytes(second)
+    draft.replace(fake)
+    assert select('release/first')==422 and select('release/second')==200
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--php',default='php');args=ap.parse_args()
     with tempfile.TemporaryDirectory(prefix='jv-visitors-') as tmp:
@@ -169,6 +226,7 @@ def main():
                 status,_,counts=request({'event':'song','song':'directory/song','chart':'ADV'},cookie);assert status==200 and counts['visitors']==after_failure['visitors'],(status,counts)
                 missing=versions/'missing.json';missing.write_text(json.dumps({'songs':[{'id':'directory/added','title':'New Version','charts':[{'code':'EXT'}]}]}))
                 assert request({'event':'song','song':'directory/added','chart':'EXT'},cookie)[0]==200
+                check_catalog_cache(catalog,versions,private/'visitors.sqlite',request,cookie)
                 # Unknown chart names consume quota before filesystem catalog work.
                 # Corrupt the catalog after quota exhaustion: rejection must remain 429, not 503.
                 before_limit=request()[2]

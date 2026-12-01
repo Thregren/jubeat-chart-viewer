@@ -106,18 +106,37 @@
       return bytes;
     }
     const reader = res.body.getReader();
-    const chunks = []; let length = 0;
+    // Compressed lengths describe the wire response. Shared budgets must count
+    // actual bytes without reserving each concurrent response's declared size.
+    const canPreallocate = !budget && Number.isSafeInteger(total) && total > 0
+      && !res.headers.get("Content-Encoding");
+    const chunks = [];
+    let fixed = null, length = 0;
     try {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        length += value.byteLength;
-        if (length > maxBytes) throw new Error("资源超过允许大小");
+        const nextLength = length + value.byteLength;
+        if (nextLength > maxBytes) throw new Error("资源超过允许大小");
         budget?.add(value.byteLength);
-        chunks.push(value); onProgress(length, total);
+        if (!fixed && !length && canPreallocate && nextLength < total) fixed = new Uint8Array(total);
+        if (fixed && nextLength <= fixed.byteLength) {
+          fixed.set(value, length);
+        } else {
+          if (fixed) {
+            chunks.push(fixed.subarray(0, length));
+            fixed = null;
+          }
+          chunks.push(value);
+        }
+        length = nextLength;
+        onProgress(length, total);
       }
     } catch (err) { await reader.cancel().catch(() => {}); throw err; }
     finally { reader.releaseLock(); }
+    if (fixed) return length === fixed.byteLength ? fixed.buffer : fixed.buffer.slice(0, length);
+    const first = chunks[0];
+    if (chunks.length === 1 && first.byteLength === first.buffer.byteLength) return first.buffer;
     const bytes = new Uint8Array(length); let at = 0;
     for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
     return bytes.buffer;

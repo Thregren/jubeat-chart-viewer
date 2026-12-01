@@ -126,8 +126,30 @@ try {
   assert(await page.locator('#search').evaluate(input => document.activeElement === input),
     'filtering out the focused row should return focus to search');
 
+  await render({search:''});
+  const detachedImages = await page.evaluate(() => {
+    const NativeImage = window.Image;
+    let count = 0;
+    window.Image = new Proxy(NativeImage, {
+      construct(target, args) { count++; return Reflect.construct(target, args); },
+    });
+    try {
+      JubeatApp.setPopularSongs([{song:'track-319'}, {song:'uninstalled'}, {song:'track-200'}]);
+      return count;
+    } finally {
+      window.Image = NativeImage;
+    }
+  });
+  assert.equal(detachedImages, 0, 'receiving the leaderboard does not prefetch covers');
+  await page.getByRole('button', {name:'7日热门'}).click();
+  assert.deepEqual(await ids(), ['track-319', 'track-200']);
+  await page.locator('#songList img').first().evaluate(img => img.decode());
+  await page.locator('#search').fill('even');
+  await page.waitForFunction(() => JubeatApp.els.listCount.textContent === '160 首');
+  assert.equal(await page.getByRole('button', {name:'7日热门'}).getAttribute('aria-pressed'), 'false');
+
   assert.deepEqual(errors, []);
-  console.log('Library ordering, filters, reload, search row reuse and virtual-list focus passed');
+  console.log('Library ordering, filters, reload, search row reuse, virtual-list focus and leaderboard passed');
 } finally {
   await browser.close();
 }

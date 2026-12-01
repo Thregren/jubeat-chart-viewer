@@ -1,6 +1,5 @@
 """Create a portable catalog using canonical paths, without online hash aliases."""
 from __future__ import annotations
-import hashlib
 import json
 import re
 import os
@@ -45,11 +44,21 @@ def portable_files(root: Path) -> tuple[set[str], dict[str, bytes]]:
     Ordinary directory archives are unaffected. Built sites are recognized by
     their catalog; rewrites are bytes in the archive, never edits to the site.
     """
-    files = {p.relative_to(root).as_posix() for p in root.rglob("*")
-             if p.is_file()}
     catalog_path = root / "data/library.json"
-    if not catalog_path.is_file(): return files, {}
-    files = {rel for rel in files if rel == ".htaccess" or not any(part.startswith(".") for part in PurePosixPath(rel).parts)}
+    if not catalog_path.is_file():
+        return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}, {}
+
+    def raise_scan_error(error: OSError) -> None:
+        raise error
+
+    files = set()
+    for directory, dirs, names in os.walk(root, onerror=raise_scan_error):
+        dirs[:] = [name for name in dirs if not name.startswith(".")]
+        parent = Path(directory).relative_to(root)
+        for name in names:
+            rel = parent / name
+            if (not name.startswith(".") or rel == Path(".htaccess")) and (root / rel).is_file():
+                files.add(rel.as_posix())
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     if not isinstance(catalog.get("songs"), list): raise ValueError("Invalid package catalog")
     replacements = {}

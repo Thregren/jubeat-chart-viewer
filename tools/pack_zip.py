@@ -24,7 +24,7 @@ from site_transaction import read_site
 # 已经压缩过的格式：直接存
 STORED_EXT = {
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".bmp",
-    ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".flac", ".wav",
+    ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".flac", ".wav", ".mp4", ".webm",
     ".woff", ".woff2", ".ttf", ".otf", ".zip", ".gz", ".7z",
 }
 
@@ -74,11 +74,12 @@ def _pack(src, out, prefix, excludes, extra):
     try:
       with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for rel in sorted(wanted):
-            path = safe_file(src, rel)
             if any(rel == e or rel.startswith(e.rstrip("/") + "/") for e in excludes):
                 continue
-            if path.name == ".DS_Store" or path.name.startswith("._"):
+            name = rel.rsplit("/", 1)[-1]
+            if name == ".DS_Store" or name.startswith("._"):
                 continue
+            path = safe_file(src, rel)
             if rel in replacements:
                 zf.writestr(prefix + rel, replacements[rel])
             else:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """通过既有 tccli 凭证，将精简站点独立分卷经 COS/TAT 发布。显式指定所有目标。"""
 from __future__ import annotations
-import argparse,base64,hashlib,json,os,shlex,subprocess,tempfile,time
+import argparse,base64,hashlib,json,os,subprocess,tempfile,time
 from pathlib import Path
 from asset_hash import sha256_file
 

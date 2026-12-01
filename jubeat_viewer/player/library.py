@@ -90,7 +90,6 @@ class Library:
     """曲库索引 + 查询。索引直接来自目录曲库，不做二次扫描或缓存文件。"""
 
     def __init__(self, root: Path | None = None):
-        self._explicit_root = root is not None
         self._root = Path(root) if root is not None else None
         self.generated = int(time.time())
         self.songs: list[dict] = []
@@ -104,7 +103,6 @@ class Library:
         # 读取串行化：第一个请求慢慢读，后来的请求在锁外等，不会各自再读一遍
         self._scan_lock = threading.Lock()
         self._loaded = False
-        self._revision = 0
         self._public_response: tuple[bytes, bytes, str] | None = None
 
     @property
@@ -162,7 +160,6 @@ class Library:
             self.version_indexes = version_indexes
             self._public_response = public_response
             self._loaded = True
-            self._revision += 1
 
     def published_response(self) -> tuple[bytes, bytes, str]:
         """Return precomputed JSON, gzip bytes and ETag for the installed index."""

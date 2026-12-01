@@ -41,6 +41,32 @@ test('byte budget is shared across streams and PNG dimensions are checked before
   view.setUint32(16,100000);assert.throws(()=>R.pngSize(png),/预算/);
   assert.throws(()=>R.pngSize(new ArrayBuffer(3)));
 });
+test('bounded reads return exact bytes with reliable, missing, or mismatched lengths', async () => {
+  const chunks = ['abc', 'def', 'ghi'];
+  const encoder = new TextEncoder();
+  const response = (headers, cancel) => new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      if (!cancel) controller.close();
+    },
+    cancel,
+  }), { headers });
+  for (const headers of [
+    { 'Content-Length': '9' },
+    {},
+    { 'Content-Length': '12' },
+    { 'Content-Length': '6' },
+    { 'Content-Length': '6', 'Content-Encoding': 'gzip' },
+  ]) {
+    const progress = [];
+    const bytes = await R.readBytes(response(headers), 12, (done, total) => progress.push([done, total]));
+    assert.equal(new TextDecoder().decode(bytes), chunks.join(''));
+    assert.deepEqual(progress, [3, 6, 9].map(done => [done, Number(headers['Content-Length'] || 0)]));
+  }
+  let cancellations = 0;
+  await assert.rejects(R.readBytes(response({ 'Content-Length': '6' }, () => cancellations++), 8), /超过/);
+  assert.equal(cancellations, 1);
+});
 test('render policy respects recording/sharp and bounds ordinary mobile surfaces',()=>{
   const renderer=new S.CanvasRenderer();
   assert.equal(renderer.ratio(366,366,{dpr:3,coarse:true}),2);

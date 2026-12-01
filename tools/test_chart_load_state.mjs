@@ -21,7 +21,7 @@ function fixture(fetch,parseNotes=Core.cachedChartParser()) {
   const countedParseNotes=(...args)=>{parseCalls++;return parseNotes(...args);};
   const context={A,els,state,Core,Runtime,chartRequests,fetch,performance,TextDecoder,console:{error(){}},window:{},ctx:null,
     audioUrl:()=> 'song.ogg',chartPath:()=> 'chart.json',pickChart:Core.pickChart,parseNotes:countedParseNotes,
-    chartCacheGet:key=>cache.get(key),chartCachePut:(key,value)=>cache.set(key,value),
+    catalog:{get:key=>cache.get(key),put:(key,value)=>cache.set(key,value)},
     setCoverHold(){},setPlaying(){},clearAB(){},resetCombo(){},toast(){},layoutCanvas(){},computeDuration:()=>10,fmtTime:String,
     buildDensity(){densityBuilds++;}};
   vm.runInNewContext(functions+'\nglobalThis.loadChart = loadChart;',context);

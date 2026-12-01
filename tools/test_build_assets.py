@@ -18,6 +18,27 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 class BuildAssets(unittest.TestCase):
+    def test_site_archive_prunes_hidden_paths_and_stores_compressed_video(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = root / 'site'
+            (site / 'data').mkdir(parents=True)
+            (site / 'data/library.json').write_text('{"songs":[]}')
+            fixtures = ['.htaccess', '.cache/cache.bin', 'data/.cache/cache.bin',
+                        'data/.htaccess', 'static/replay.mp4', 'static/replay.webm']
+            for name in fixtures:
+                path = site / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'archive fixture')
+            out = root / 'site.zip'
+            pack(site, out)
+            with zipfile.ZipFile(out) as archive:
+                self.assertEqual(set(archive.namelist()),
+                                 {'.htaccess', 'data/library.json', *fixtures[-2:]})
+                for name in fixtures[-2:]:
+                    self.assertEqual(archive.getinfo(name).compress_type, zipfile.ZIP_STORED)
+                    self.assertEqual(archive.read(name), (site / name).read_bytes())
+
     def test_library_archive_excludes_online_pages_and_local_helpers(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);site=root/'site';(site/'data').mkdir(parents=True)

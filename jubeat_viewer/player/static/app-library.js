@@ -194,21 +194,12 @@
     return songMeta(song).hasHold;
   }
 
-  // 筛选 / 排序的两级缓存。
-  //
-  // 全库 1371 首：每次敲键盘都要 filter 一遍（每首还要拼 searchFields 做
-  // substring 匹配），再按 ja 排序规则 localeCompare 排一次 —— 后者尤其贵。
-  // 搜索框还带 120ms 防抖，但「删一个字 / 换个排序」这种回头路完全是可以白拿的。
-  //   filterCache：同一个 (关键词 + 版本 + 长押) 的筛选结果
-  //   sortCache  ：同一个筛选结果 + 同一种排序
-  // 注意缓存里的数组是共享的：调用方只读，绝不能就地排序 / 改内容。
+  // 保留最近一组筛选结果和排序结果，切换排序时复用筛选结果。调用方只读。
   let filterCache = { key: null, list: [] };
   let sortCache = { key: null, list: [] };
   let popularRaw = [];
   let popularSongs = [];
   let popularMode = false;
-  // 每轮封面预取自增一次：旧的 next() 递归链发现 generation 变了就自行停止。
-  let prefetchGeneration = 0;
   /** 曲库变了（重新读取 / 换库）就得把这两级缓存作废 */
   function invalidateSongCaches() {
     filterCache = { key: null, list: [] };
@@ -257,28 +248,17 @@
     A.libraryFilters?.sync();
   }
 
-  function prefetchPopularCovers() {
-    const generation = ++prefetchGeneration;
-    if (typeof Image !== 'function' || !popularSongs.length) return;
-    const songs = popularSongs.filter(song => song.cover);
-    let cursor = 0;
-    const next = () => {
-      // 新一轮预取已开始：旧链不再继续发请求，自行终止。
-      if (generation !== prefetchGeneration || cursor >= songs.length) return;
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = image.onerror = () => next();
-      image.src = thumbUrl(songs[cursor++]);
-    };
-    for (let i = 0; i < Math.min(4, songs.length); i++) next();
-  }
-
   function rebuildPopularSongs() {
-    const byId = new Map(state.songs.map(song => [song.id, song]));
+    const ids = new Set(popularRaw.map(row => row?.song));
+    const byId = new Map();
+    if (ids.size) {
+      for (const song of state.songs) {
+        if (ids.has(song.id)) byId.set(song.id, song);
+      }
+    }
     popularSongs = popularRaw.map(row => byId.get(row?.song)).filter(Boolean);
     if (!popularSongs.length) popularMode = false;
     syncPopularButton();
-    prefetchPopularCovers();
   }
 
   function setPopularSongs(rows) {
@@ -288,11 +268,10 @@
     if (popularMode) renderList();
   }
 
-  function leavePopularMode(render = false) {
+  function leavePopularMode() {
     if (!popularMode) return;
     popularMode = false;
     syncPopularButton();
-    if (render) renderList();
   }
 
   function togglePopularMode() {
@@ -501,10 +480,10 @@
   });
   if(window.ResizeObserver)new ResizeObserver(scheduleList).observe(els.songList);
   els.btnPopular?.addEventListener("click", togglePopularMode);
-  els.btnMarkerLibrary?.addEventListener("click", () => leavePopularMode(false));
-  els.search.addEventListener("input", () => leavePopularMode(false));
+  els.btnMarkerLibrary?.addEventListener("click", leavePopularMode);
+  els.search.addEventListener("input", leavePopularMode);
   for (const control of [els.versionFilter, els.holdFilter, els.sortSelect]) {
-    control.addEventListener("change", () => leavePopularMode(false));
+    control.addEventListener("change", leavePopularMode);
   }
 
   /** 把一首歌搭成一行（纯 DOM，不拼 HTML） */
@@ -622,18 +601,32 @@
     return Core.pickChart(charts, code);
   }
 
-  // 谱面 JSON 的缓存上限。一份 .mc 解析出来的 JSON 从几十 KB 到几百 KB，
-  // 以前是只进不出的 Map：一首一首听下去，内存只涨不落（手机上很致命）。
-  // 40 份够来回切歌不重读，同时把最早用过的挤出去。
-  const chartCacheGet = key => catalog.get(key);
-  const chartCachePut = (key, payload) => catalog.put(key, payload);
-
   async function readChartPayload(song, chart, signal) {
     const res = await fetch(chartPath(song, chart), { signal });
     if (!res.ok) throw new Error(`谱面读取失败（${res.status}）`);
     const buf = await Runtime.readBytes(res, 8 * 1024 * 1024);
     const chartData = Runtime.validateChart(JSON.parse(new TextDecoder().decode(buf)));
     return { chart: chartData, chartMeta: chart, bytes: buf.byteLength };
+  }
+
+  function exactChartReader(path, densitySignal) {
+    const url = A.resourcePath(A.encPath(path));
+    const read = async signal => {
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error(`精确谱面读取失败（${response.status}）`);
+      return Runtime.readJSON(response);
+    };
+    // Keep the transfer alive for density even if the MEMO panel closes.
+    let pending = densitySignal ? read(densitySignal).finally(() => { pending = null; }) : null;
+    return signal => {
+      if (!pending || signal === densitySignal) return pending || read(signal);
+      return new Promise((resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        if (signal.aborted) return abort();
+        signal.addEventListener("abort", abort, { once: true });
+        pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+      });
+    };
   }
 
   async function loadChart(code) {
@@ -659,7 +652,7 @@
     A.updateLoadMeter();
     let chartReady = false;
     try {
-      const cachedPayload = chartCacheGet(key);
+      const cachedPayload = catalog.get(key);
       const payload = cachedPayload || await readChartPayload(song, chart, request.signal);
       // 加载期间可能已切歌 / 又发起了一次加载：请求不再是当前请求、或 state.song
       // 已变，就丢弃这次结果，避免旧谱面覆盖新选择。
@@ -667,7 +660,7 @@
       A.metrics = A.metrics || {}; A.metrics.chartMs = performance.now() - started;
       const chartJson = payload.chart;
       const parsed = parseNotes(chartJson);
-      if (payload !== cachedPayload) chartCachePut(key, payload);
+      if (!cachedPayload) catalog.put(key, payload);
       state.chartMeta = payload.chartMeta;
       state.chart = chartJson;
       state.notes = parsed.notes;
@@ -728,20 +721,20 @@
       // 音源还没就绪时这一跳会被挂起，等可播了再落下去（深链接 / 截图脚本都靠它）
       if (src) A.seekWhenReady(urlT != null ? urlT : 0);
       chartReady = true;
-      A.memo?.setChart(song, chart, chartJson, parsed);
+      const exactPath = song.assets?.[`exact:${chart.code}`];
+      const needsDensity = exactPath && payload.arcadeDensity === undefined;
+      const readExact = exactPath ? exactChartReader(exactPath, needsDensity ? request.signal : null) : null;
+      A.memo?.setChart(song, chart, chartJson, parsed, readExact);
       A.visitors?.event('chart_ready',{bucketMs:A.metrics.chartMs});
       A.requestPaint();     // 换谱面后立刻重画一帧（暂停时渲染循环是停着的）
 
       // 原始 EVE 是可选资源。兼容谱面先画，精确物量随后更新。
-      const exactPath = song.assets?.[`exact:${chart.code}`];
-      if (exactPath && payload.arcadeDensity === undefined) {
+      if (needsDensity) {
         els.btnShare.disabled = false;
         try {
-          const res = await fetch(A.resourcePath(A.encPath(exactPath)), { signal: request.signal });
-          if (!res.ok) return chartRequests.current(request) && state.song === song;
-          const bytes = await Runtime.readBytes(res, 8 * 1024 * 1024);
+          const events = await readExact(request.signal);
           if (!chartRequests.current(request) || state.song !== song) return;
-          payload.arcadeDensity = A.arcadeDensity(JSON.parse(new TextDecoder().decode(bytes)), parsed);
+          payload.arcadeDensity = A.arcadeDensity(events, parsed);
           if (payload.arcadeDensity) {
             state.arcadeDensity = payload.arcadeDensity;
             buildDensity();

@@ -6,8 +6,7 @@
   const value=document.getElementById('chartLoadValue'),today=document.getElementById('todayChartLoadValue');
   let currentSong=null,currentChart=null;
   const sentOnce=new Set();
-  // 上一次已下发的热门列表签名：页面访问及选歌的回执会附带列表，
-  // 列表没变就别再触发 setPopularSongs → 重建封面预取。
+  // 页面访问和选歌回执都可能附带榜单，只有排序后的 ID 变化才更新列表。
   let popularSignature=null;
   const playEvents=['play_start','play_25','play_75','play_complete'];
   // Keep the highest threshold reached even if playback pauses or seeks back

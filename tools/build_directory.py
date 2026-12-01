@@ -11,7 +11,7 @@ import sys
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'jubeat_viewer/player'))
-from directory_library import load_directory, asset_name, asset_path
+from directory_library import load_directory, asset_path
 from media import write_atomic
 from package_site import equal_files
 from split_background_stories import copy_story_assets, is_story_asset

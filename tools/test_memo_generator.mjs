@@ -117,6 +117,26 @@ test('uses original arcade barlines, exact strike ticks and the encoded hold tip
   assert.equal(measure.rhythm[0].division, null);
 });
 
+test('rebuilds an off-grid section from arcade events even with missing or incorrect BPM', () => {
+  const measures = [0, 533, 1066, 1600, 2133, 2666];
+  const strikes = [0, 33, 67, 100, 133, 167, 200, 233, 267, 300, 333, 367, 400, 433, 467, 500,
+    ...[0, 1.5, 1.75, 2, 3.5, 3.75, 4, 5.5, 6, 7.75, 8, 9.5,
+    10, 11.75, 12, 13.5, 14.5, 15].map(beat => 533 + beat * 96), 2133];
+  const events = { tick_hz: 300, source_format: 'eve', events: [
+    ...Array.from({ length: 21 }, (_, i) => ({ tick: Math.floor(i * 400 / 3), command: 'HAKU' })),
+    ...measures.map(tick => ({ tick, command: 'MEASURE' })),
+    ...strikes.map((tick, i) => ({ tick, command: 'PLAY', value: i % 16 })),
+  ] };
+  const memo = create(chartAt([]), { events });
+  assert.deepEqual(memo, create(chartAt([], [{ beat: 0, bpm: 0 }]), {
+    events: { ...events, events: [...events.events, { tick: 0, command: 'TEMPO', value: 100000 }] },
+  }));
+  assert.deepEqual(memo.measures.map(measure => measure.length), [4, 4, 4, 4, 4, 1, 4]);
+  assert.equal(memo.measures[5].groups.length, 0);
+  const notes = strikes.map((tick, i) => ({ index: i % 16, t: tick / 300 }));
+  assert.ok(playbackNumbers(memo, notes));
+});
+
 test('uses the smallest exact grid for sparse quarter, eighth and triplet rows', () => {
   const [measure] = create(chartAt([
     { beat: 0, index: 0 },

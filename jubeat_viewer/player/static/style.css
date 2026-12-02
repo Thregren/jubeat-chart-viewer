@@ -2131,3 +2131,14 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-filter-footer .library-filter-chips { flex:1; flex-wrap:nowrap; overflow-x:auto; min-width:0; }
 .library-filter-footer .library-filter-chips button { flex-shrink:0; white-space:nowrap; }
 .library-filter-footer > button { flex-shrink:0; padding:4px 7px; font-size:11px; white-space:nowrap; }
+
+.library-tools.version-picker-active > .version-filter-control,
+.library-tools.version-picker-active > #btnPopular { display:none; }
+.library-tools > #returnLibrary { height:28px; min-height:28px; padding:5px 9px; border:1px solid var(--line); border-radius:8px; background:var(--cabinet); color:var(--muted); font:12px/16px var(--font); white-space:nowrap; }
+.library-tools > #returnLibrary:hover { background:var(--cabinet-2); color:var(--ink); }
+
+.library-tools.popular-active > .version-filter-control,
+.library-tools.popular-active > .library-popover { display:none; }
+.library-tools.popular-active > #btnPopular { height:28px; padding:5px 9px; font:12px/16px var(--font); }
+
+.library-tools.marker-picker-active > :not(#listCount) { display:none; }

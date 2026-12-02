@@ -34,6 +34,11 @@
     reset.disabled = !selected.length || disabled;
     reset.parentElement.hidden = !selected.length || disabled;
     document.getElementById("returnLibrary").hidden = !A.versionLibrary?.active;
+    panel.classList.toggle("version-picker-active", !!A.versionLibrary?.active);
+    const popular = !!A.isPopularMode?.();
+    panel.classList.toggle('popular-active', popular);
+    panel.classList.toggle('marker-picker-active', !!A.markerLibrary?.active);
+    if (popular || A.versionLibrary?.active) { filterDetails.open = false; sortDetails.open = false; }
     panel.classList.toggle('filters-disabled', disabled);
     const signature = JSON.stringify([selected.map(key => [key, els[key].value, els[key].selectedOptions[0]?.textContent]), disabled]);
     if (signature !== chipKey) {

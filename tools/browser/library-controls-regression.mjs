@@ -68,6 +68,22 @@ try {
     const toolbar = await page.locator('#libraryFilters').evaluate(el => ({height:el.getBoundingClientRect().height, width:el.clientWidth, scroll:el.scrollWidth}));
     assert(toolbar.height <= 34, 'Controls including popular songs stay in one compact row');
     assert(toolbar.scroll <= toolbar.width, 'Controls do not overflow the sidebar');
+    const savedDirection = await page.locator('#sortDirection').inputValue();
+    await page.locator('#btnPopular').click();
+    assert.equal(await page.locator('#btnPopular').textContent(),'返回全部');
+    for (const selector of ['#btnVersionLibrary','#filterSummary','#sortSummary','#btnSortDirection','#returnLibrary']) assert.equal(await page.locator(selector).isVisible(),false);
+    await page.locator('#btnPopular').click();
+    assert(await page.locator('#btnVersionLibrary').isVisible());
+    assert(await page.locator('#filterSummary').isVisible());
+    assert(await page.locator('#sortSummary').isVisible());
+    assert.equal(await page.locator('#sortDirection').inputValue(),savedDirection);
+    await page.locator('#btnPopular').click();
+    await page.locator('#btnMarkerLibrary').click();
+    assert(await page.locator('#markerList').isVisible());
+    for (const selector of ['#btnVersionLibrary','#btnPopular','#returnLibrary','#filterSummary','#sortSummary']) assert.equal(await page.locator(selector).isVisible(),false);
+    await page.locator('#btnMarkerLibrary').click();
+    assert(await page.locator('#songList').isVisible());
+    assert(await page.locator('#btnVersionLibrary').isVisible());
     assert.deepEqual(errors,[]);
     await page.close();
   }

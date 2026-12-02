@@ -64,6 +64,7 @@
     versionFilter: $("#versionFilter"),
     listCount: $("#listCount"),
     btnPopular: $("#btnPopular"),
+    btnMarkerLibrary: $("#btnMarkerLibrary"),
     songList: $("#songList"),
     cover: $("#cover"),
     npVersion: $("#npVersion"),

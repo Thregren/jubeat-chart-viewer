@@ -14,8 +14,17 @@ try {
     await page.evaluate(() => JubeatApp.setSidebarOpen(true));
     await page.locator('#search').fill('Song');
     assert.equal(await page.locator('#filterDetails').getAttribute('open'),null);
+    await page.evaluate(() => JubeatApp.setPopularSongs([{song:JubeatApp.state.songs[0].id}]));
+    const filterFont = await page.locator('#filterSummary').evaluate(el => getComputedStyle(el).fontSize);
     await page.locator('#btnVersionLibrary').click();
     assert(await page.locator('#versionList').isVisible());
+    assert.equal(await page.locator('#btnVersionLibrary').isVisible(),false);
+    assert.equal(await page.locator('#btnPopular').isVisible(),false);
+    assert.equal(await page.locator('#returnLibrary').evaluate(el => getComputedStyle(el).fontSize),filterFont);
+    await page.locator('#returnLibrary').click();
+    assert(await page.locator('#btnVersionLibrary').isVisible());
+    assert(await page.locator('#btnPopular').isVisible());
+    await page.locator('#btnVersionLibrary').click();
     assert.equal(await page.locator('#search').inputValue(), '');
     const counts = await page.locator('#versionList .version-song-count').evaluateAll(elements =>
       elements.map(element => ({text: element.textContent, right: element.getBoundingClientRect().right})));

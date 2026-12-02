@@ -2060,8 +2060,9 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-filter-panel, .library-sort-panel { position:absolute; left:12px; right:12px; top:40px; z-index:20; padding:14px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border:1px solid var(--line); border-radius:12px; background:var(--cabinet); box-shadow:0 12px 28px #0006; }
 .library-tools label { display:grid; gap:6px; color:var(--muted); font-size:12px; min-width:0; }
 .library-tools select { width:100%; min-width:0; height:36px; font-size:12px; }
-.library-tools .version-filter-control { position:relative; }
-.library-tools .version-filter-control > button { top:22px; height:36px; }
+.library-tools .version-filter-control { position:relative; flex:1 1 88px; max-width:112px; min-width:40px; height:28px; }
+.library-tools .version-filter-control > select { display:none; }
+.library-tools .version-filter-control > button { top:0; height:28px; padding:0 6px; }
 .library-filter-panel > button { grid-column:1/-1; justify-self:end; font-size:12px; }
 .library-sort-panel p { grid-column:1/-1; margin:0; font-size:11px; color:var(--muted); line-height:1.6; }
 .library-filter-chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; flex:0 0 auto; }
@@ -2103,7 +2104,7 @@ body:not(.private-play-active) .stage .pad .idx {
 
 /* Keep selected conditions inside the floating panel: the library keeps one control row. */
 .library-tools { gap:6px; padding-bottom:5px; }
-.library-popover > summary { padding:5px 9px; }
+.library-popover > summary { padding:5px 9px; line-height:16px; white-space:nowrap; }
 .library-filter-panel, .library-sort-panel { top:32px; padding:10px; gap:8px; }
 .library-filter-panel .library-filter-chips { grid-column:1/-1; padding:0; gap:4px; }
 .library-choice { position:relative; display:grid; gap:4px; color:var(--muted); font-size:12px; min-width:0; }
@@ -2111,5 +2112,13 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-choice-toggle[aria-expanded="true"] { border-color:var(--amber); }
 .library-choice-picker { top:100%; left:0; right:auto; width:100%; z-index:30; max-height:min(340px,45dvh); box-sizing:border-box; }
 .library-choice-picker[hidden] { display:none; }
-.library-tools .version-filter-control > button { top:20px; height:30px; }
-.library-tools > .hot-songs-toggle { min-height:28px; padding:4px; }
+
+.library-tools > .hot-songs-toggle { flex-shrink:0; height:28px; min-height:28px; padding:4px; white-space:nowrap; }
+
+.library-tools > #sortDirection { display:none; }
+.sort-direction-toggle { flex:0 0 26px; height:28px; padding:0; border:1px solid var(--line); border-radius:8px; background:var(--cabinet); color:var(--ink); font-size:16px; cursor:pointer; }
+.sort-direction-toggle:hover { background:var(--cabinet-2); }
+.library-tools.filters-disabled .sort-direction-toggle { display:none; }
+.library-sort-panel { grid-template-columns:minmax(0,1fr); }
+.library-tools { gap:5px; }
+.library-tools .version-filter-control { max-width:96px; }

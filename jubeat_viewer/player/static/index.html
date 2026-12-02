@@ -65,10 +65,10 @@
 
       <div class="library-tools" id="libraryFilters" role="group" aria-label="筛选与排序">
         <button id="returnLibrary" class="ghost-btn" type="button" hidden>返回曲库</button>
+        <div class="version-filter-control"><select id="versionFilter" aria-label="机台版本" tabindex="-1" aria-hidden="true"><option value="">全部版本</option></select><button id="btnVersionLibrary" type="button" aria-label="选择机台版本" aria-controls="versionList" aria-expanded="false">全部版本</button></div>
         <details id="filterDetails" class="library-popover">
           <summary id="filterSummary">筛选</summary>
           <div class="library-filter-panel">
-            <label class="version-filter-control"><span>版本</span><select id="versionFilter" aria-label="机台版本" tabindex="-1" aria-hidden="true"><option value="">全部版本</option></select><button id="btnVersionLibrary" type="button" aria-label="选择机台版本" aria-controls="versionList" aria-expanded="false">全部版本</button></label>
             <label><span>等级</span><select id="levelFilter" aria-label="等级筛选"><option value="">全部等级</option><option value="1">1 级</option><option value="2">2 级</option><option value="3">3 级</option><option value="4">4 级</option><option value="5">5 级</option><option value="6">6 级</option><option value="7">7 级</option><option value="8">8 级</option><option value="9">9 级</option><option value="10">10 级</option><option value="10.1">10.1 级</option><option value="10.2">10.2 级</option><option value="10.3">10.3 级</option><option value="10.4">10.4 级</option><option value="10.5">10.5 级</option><option value="10.6">10.6 级</option><option value="10.7">10.7 级</option><option value="10.8">10.8 级</option><option value="10.9">10.9 级</option></select></label>
             <label><span>难度</span><select id="difficultyFilter" aria-label="谱面难度"><option value="">不限难度</option><option value="BSC">BSC</option><option value="ADV">ADV</option><option value="EXT">EXT</option></select></label>
             <label><span>长押</span><select id="holdFilter" aria-label="长押筛选"><option value="">不限长押</option><option value="hold">长押</option><option value="nohold">非长押</option></select></label>
@@ -80,10 +80,11 @@
           <summary id="sortSummary">曲名 ↑</summary>
           <div class="library-sort-panel">
             <label>排序字段<select id="sortSelect" aria-label="排序方式"><option value="title">曲名</option><option value="version">版本</option><option value="level">等级</option><option value="notes">Note 数</option></select></label>
-            <label>排序方向<select id="sortDirection" aria-label="排序方向"><option value="asc">升序 ↑</option><option value="desc">降序 ↓</option></select></label>
             <p id="sortHint">等级和 Note 数按符合筛选的谱面最高值排序。</p>
           </div>
         </details>
+        <select id="sortDirection" aria-label="排序方向" hidden tabindex="-1" aria-hidden="true"><option value="asc">升序 ↑</option><option value="desc">降序 ↓</option></select>
+        <button id="btnSortDirection" class="sort-direction-toggle" type="button" aria-label="当前升序，点击切换降序" title="当前升序，点击切换降序">↑</button>
         <button id="btnPopular" class="hot-songs-toggle" type="button" aria-pressed="false"
                 aria-controls="songList" title="显示近 7 日加载次数最高的 30 首歌曲" hidden>7日热门</button>
         <span id="listCount" aria-live="polite">加载中…</span>

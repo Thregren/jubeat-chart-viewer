@@ -10,6 +10,7 @@
   const filterDetails = document.getElementById('filterDetails');
   const sortDetails = document.getElementById('sortDetails');
   const versionButton = document.getElementById('btnVersionLibrary');
+  const directionButton = document.getElementById('btnSortDirection');
   let chipKey;
   const pickers = [];
   function sync() {
@@ -21,7 +22,12 @@
     versionButton.disabled = version.disabled;
     const selected = keys.filter(key => els[key].value);
     document.getElementById('filterSummary').textContent = selected.length ? `筛选 · ${selected.length}` : '筛选';
-    document.getElementById('sortSummary').textContent = `${els.sortSelect.selectedOptions[0]?.textContent || '曲名'} ${els.sortDirection.value === 'desc' ? '↓' : '↑'}`;
+    document.getElementById('sortSummary').textContent = els.sortSelect.selectedOptions[0]?.textContent || '曲名';
+    const descending = els.sortDirection.value === 'desc';
+    directionButton.textContent = descending ? '↓' : '↑';
+    directionButton.title = descending ? '当前降序，点击切换升序' : '当前升序，点击切换降序';
+    directionButton.setAttribute('aria-label', directionButton.title);
+    directionButton.disabled = els.sortDirection.disabled;
     keys.forEach(key => els[key].classList.toggle('filter-active', !!els[key].value));
     versionButton.classList.toggle('filter-active', !!version.value);
     const disabled = els.levelFilter.disabled;
@@ -47,6 +53,11 @@
     }
   }
   for (const key of [...keys, 'sortSelect', 'sortDirection']) els[key].addEventListener('change', sync);
+  directionButton.addEventListener('click', () => {
+    els.sortDirection.value = els.sortDirection.value === 'asc' ? 'desc' : 'asc';
+    els.sortDirection.dispatchEvent(new Event('change', {bubbles:true}));
+    sortDetails.open = false;
+  });
   reset.addEventListener('click', () => {
     A.versionLibrary?.setActive(false);
     keys.forEach(key => { els[key].value = ''; if (A.STORAGE[key]) A.store(A.STORAGE[key], ''); });
@@ -63,7 +74,7 @@
   versionButton.addEventListener('click', () => { filterDetails.open = false; });
   els.btnMarkerLibrary?.addEventListener('click', () => { filterDetails.open = false; sortDetails.open = false; });
   function installPickers() {
-    for (const key of ['levelFilter', 'difficultyFilter', 'holdFilter', 'sortSelect', 'sortDirection']) {
+    for (const key of ['levelFilter', 'difficultyFilter', 'holdFilter', 'sortSelect']) {
       const select = els[key], host = select.parentElement;
       const field = document.createElement('div'); field.className = 'library-choice';
       host.replaceWith(field); field.append(...host.childNodes);

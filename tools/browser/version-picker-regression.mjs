@@ -13,7 +13,7 @@ try {
     await page.waitForFunction(() => window.JubeatApp?.state.songs.length === 320);
     await page.evaluate(() => JubeatApp.setSidebarOpen(true));
     await page.locator('#search').fill('Song');
-    await page.locator('#filterSummary').click();
+    assert.equal(await page.locator('#filterDetails').getAttribute('open'),null);
     await page.locator('#btnVersionLibrary').click();
     assert(await page.locator('#versionList').isVisible());
     assert.equal(await page.locator('#search').inputValue(), '');
@@ -44,7 +44,7 @@ try {
       versionFilter.append(new Option('jubeat copious APPEND（2012-03）','jubeat-copious-append'));
       versionFilter.append(new Option('自制谱','自制谱'));
     });
-    await page.locator('#filterSummary').click();
+    assert.equal(await page.locator('#filterDetails').getAttribute('open'),null);
     await page.locator('#btnVersionLibrary').click();
     const logo = page.locator('#versionList [data-version="jubeat-plus"] img');
     assert.equal(await page.locator('#versionList [data-version="jubeat-plus"] .version-song-count').textContent(), '0 首');

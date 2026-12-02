@@ -29,6 +29,7 @@ try {
       assert.equal(await sidebar.isVisible(),true,'Desktop starts expanded');
     }else await page.locator('#btnSidebarOpen').click();
     assert(await page.locator('#btnMarkerLibrary').isVisible());
+    assert(await page.locator('#btnVersionLibrary').isVisible(),'Version choice is available outside the filter panel');
     assert.equal(await page.locator('#levelFilter').isVisible(),false);
     await page.locator('#filterSummary').click();
     await choose('levelFilter', '10 级');
@@ -44,8 +45,11 @@ try {
     await page.locator('#sortSummary').click();
     await choose('sortSelect', 'Note 数');
     assert.equal(await page.locator('#sortDirection').inputValue(),'desc');
-    await choose('sortDirection', '升序');
-    assert.match(await page.locator('#sortSummary').textContent(),/↑/);
+    await page.locator('#btnSortDirection').click();
+    assert.equal(await page.locator('#btnSortDirection').textContent(),'↑');
+    await page.locator('#btnSortDirection').click();
+    assert.equal(await page.locator('#sortDirection').inputValue(),'desc');
+    await page.locator('#btnSortDirection').click();
     await page.reload();await page.waitForFunction(()=>window.JubeatApp?.state.songs.length===320);
     if(width<901)await page.locator('#btnSidebarOpen').click();
     assert.equal(await page.locator('#levelFilter').inputValue(),'10');
@@ -60,6 +64,10 @@ try {
     assert(await page.locator('#markerList').isVisible());
     await page.locator('#btnMarkerLibrary').click();
     assert(await page.locator('#songList').isVisible());
+    await page.evaluate(() => JubeatApp.setPopularSongs([{song:JubeatApp.state.songs[0].id}]));
+    const toolbar = await page.locator('#libraryFilters').evaluate(el => ({height:el.getBoundingClientRect().height, width:el.clientWidth, scroll:el.scrollWidth}));
+    assert(toolbar.height <= 34, 'Controls including popular songs stay in one compact row');
+    assert(toolbar.scroll <= toolbar.width, 'Controls do not overflow the sidebar');
     assert.deepEqual(errors,[]);
     await page.close();
   }

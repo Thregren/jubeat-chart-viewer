@@ -47,6 +47,7 @@ try {
     assert.equal(await page.locator('#sortDirection').inputValue(),'desc');
     await page.locator('#btnSortDirection').click();
     assert.equal(await page.locator('#btnSortDirection').textContent(),'↑');
+    assert((await page.locator('#sortSummary').textContent()).endsWith('↑'));
     await page.locator('#btnSortDirection').click();
     assert.equal(await page.locator('#sortDirection').inputValue(),'desc');
     await page.locator('#btnSortDirection').click();

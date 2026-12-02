@@ -22,8 +22,8 @@
     versionButton.disabled = version.disabled;
     const selected = keys.filter(key => els[key].value);
     document.getElementById('filterSummary').textContent = selected.length ? `筛选 · ${selected.length}` : '筛选';
-    document.getElementById('sortSummary').textContent = els.sortSelect.selectedOptions[0]?.textContent || '曲名';
     const descending = els.sortDirection.value === 'desc';
+    document.getElementById('sortSummary').textContent = `${els.sortSelect.selectedOptions[0]?.textContent || '曲名'} ${descending ? '↓' : '↑'}`;
     directionButton.textContent = descending ? '↓' : '↑';
     directionButton.title = descending ? '当前降序，点击切换升序' : '当前升序，点击切换降序';
     directionButton.setAttribute('aria-label', directionButton.title);

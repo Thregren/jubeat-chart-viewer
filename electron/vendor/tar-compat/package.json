@@ -1,0 +1,9 @@
+{
+  "name": "@jubeat/tar-compat",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "main": "index.cjs",
+  "engines": { "node": ">=22" },
+  "dependencies": { "tar-modern": "npm:tar@8.0.5" }
+}

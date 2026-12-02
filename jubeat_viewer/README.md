@@ -24,7 +24,6 @@ URL 布局和同一份前端**，行为一致。
 | `JUBEAT_MARKERS` | `<repo>/marker/jubeat_official` | 官方 marker 素材目录（逐帧 PNG + manifest.json） |
 | `JUBEAT_CACHE` | `<repo>/cache` | 缩略图缓存（可随时删） |
 | `JUBEAT_THUMB_SIZE` | `96` | 列表缩略图边长 |
-| `JUBEAT_ALLOW_REINDEX` | 空 | 设成 `1` 后 `data/library.json?reindex=1` 才会重读索引 |
 
 ## 目录
 
@@ -43,9 +42,9 @@ player/
 ## 说明
 
 - 曲库索引在第一次请求时加载一次（只读 JSON，不再逐条 stat 文件）。加了新曲之后重启服务，
-  或设 `JUBEAT_ALLOW_REINDEX=1` 后点界面上的「重建索引」（前端会请求 `data/library.json?reindex=1`）。
+  如需重建本地索引，在仓库根目录运行 `JUBEAT_LIBRARY=/path/to/library python3 tools/reindex_library.py`，完成后重启服务。HTTP `?reindex=1` 不开放，始终返回 403。
 - 缩略图落在 `cache/thumbs/`，删掉不影响数据，下次访问会重新生成。
 - 缩略图后端优先级：装了 Pillow 用 Pillow（Linux 上 `pip install pillow`），macOS 上自动用系统 `sips`，
   都没有就直接回原始封面（功能不受影响，只是流量大一点）。
 
-项目总览、marker/hold 的实现原理见仓库根目录的 [README.md](../README.md)。
+项目功能与使用入口见仓库根目录的 [README.md](../README.md)。

@@ -2106,6 +2106,8 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-tools { gap:6px; padding-bottom:5px; }
 .library-popover > summary { padding:5px 9px; line-height:16px; white-space:nowrap; }
 .library-filter-panel, .library-sort-panel { top:32px; padding:10px; gap:8px; }
+.library-filter-panel { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.library-filter-panel .library-choice-toggle { padding-inline:5px; white-space:nowrap; }
 .library-filter-panel .library-filter-chips { grid-column:1/-1; padding:0; gap:4px; }
 .library-choice { position:relative; display:grid; gap:4px; color:var(--muted); font-size:12px; min-width:0; }
 .library-choice-toggle { min-width:0; width:100%; min-height:30px; padding:4px 8px; text-align:left; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:var(--cabinet); font:inherit; cursor:pointer; }

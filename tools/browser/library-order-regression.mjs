@@ -35,7 +35,7 @@ try {
       const c = s.charts.find(c => code === 'BSC' ? ['BSC','BAS'].includes(c.code) : c.code === code);
       return !c ? -1 : key === 'level' ? Number(c.level) || -1 : typeof c.notes === 'number' ? c.notes : -1;
     };
-    return songs.slice().sort((a,b) => {
+    return songs.filter(s => !mode.includes('-') || s.charts.some(c => mode.startsWith('bsc-') ? ['BSC','BAS'].includes(c.code) : c.code === mode.split('-')[0].toUpperCase())).sort((a,b) => {
       if (mode === 'title') return byTitle(a,b);
       if (mode === 'version') return (a.version === 'jubeat' ? 0 : 1) - (b.version === 'jubeat' ? 0 : 1) || byTitle(a,b);
       const [difficulty, kind] = mode.split('-'), code = difficulty.toUpperCase(), key = kind === 'lv' ? 'level' : 'notes';
@@ -43,12 +43,13 @@ try {
     }).map(s => s.id);
   };
   for (const mode of ['title','version','bsc-lv','adv-lv','ext-lv','bsc-notes','adv-notes','ext-notes']) {
-    await render({sortSelect:mode});
+    const parts = mode.split('-');
+    await render({sortSelect: parts.length === 1 ? mode : parts[1] === 'lv' ? 'level' : 'notes', difficultyFilter:parts.length === 1 ? '' : parts[0].toUpperCase(),sortDirection:parts.length === 1 ? 'asc' : 'desc'});
     assert.deepEqual(await ids(), reference(mode), mode);
     await render();
     assert.deepEqual(await ids(), reference(mode), `${mode} cache hit`);
   }
-  await render({sortSelect:'title', search:'scu'});
+  await render({sortSelect:'title', sortDirection:'asc', difficultyFilter:'', search:'scu'});
   assert.deepEqual(await ids(), ['d'], 'normalized search should ignore punctuation');
   await render({search:'', holdFilter:'hold'});
   assert.deepEqual(await ids(), ['e','a']);

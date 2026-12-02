@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import wave
-from asset_hash import canonical_version_index
+from asset_hash import canonical_version_index, sha256_file
 from media import write_atomic, safe_join
 
 
@@ -41,7 +41,8 @@ def encode(value):
 def audio_info(root, relative):
     path = safe_join(root, relative)
     stat = path.stat()
-    identity = [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+    # Content survives transaction hardlinks; ctime changes without any media edit.
+    identity = [stat.st_size, sha256_file(path)]
     cache = root / '.build-state/audio-info' / (hashlib.sha256(relative.encode()).hexdigest() + '.json')
     try:
         saved = json.loads(cache.read_bytes())
@@ -127,7 +128,7 @@ def optimize_markers(root, manifest):
             paths = [safe_join(root / 'markers', name) for name in relatives]
             if not all(path.is_file() for path in paths):
                 continue
-            identity = [[p.stat().st_size, p.stat().st_mtime_ns, p.stat().st_ctime_ns] for p in paths]
+            identity = [[p.stat().st_size, sha256_file(p)] for p in paths]
             cache = root / '.build-state/marker-atlases' / (hashlib.sha256(str(design['id']).encode()).hexdigest()+'-'+channel+'.json')
             try:
                 saved = json.loads(cache.read_bytes())

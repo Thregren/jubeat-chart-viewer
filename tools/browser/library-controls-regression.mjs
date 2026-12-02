@@ -1,0 +1,73 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const base=process.argv[2];
+assert(['127.0.0.1','localhost'].includes(new URL(base).hostname));
+const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE || undefined});
+try {
+  for (const width of [1280,390,320]) {
+    const page=await browser.newPage({viewport:{width,height:900}}), errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(base);
+    await page.waitForFunction(()=>window.JubeatApp?.state.songs.length===320);
+    const choose = async (key, value) => {
+      await page.locator(`#${key}Toggle`).click();
+      await page.locator(`#${key}Picker button`).filter({hasText:value}).click();
+    };
+    const sidebar=page.locator('.sidebar');
+    if(width>900){
+      assert.equal(await sidebar.isVisible(),true);
+      await page.locator('#btnSidebar').click();
+      assert.equal(await sidebar.isVisible(),false);
+      assert.equal(await page.locator('#btnSidebarOpen').getAttribute('aria-expanded'),'false');
+      const handle=await page.locator('#btnSidebarOpen').boundingBox();
+      assert.equal(handle.x,0,'Expand handle stays at the left edge');
+      assert(handle.y<120 && handle.height>handle.width,'Expand handle is vertical and near the top');
+      await page.locator('#btnSidebarOpen').click();
+      assert.equal(await sidebar.isVisible(),true);
+      await page.locator('#btnSidebar').click();
+      await page.reload();await page.waitForFunction(()=>window.JubeatApp?.state.songs.length===320);
+      assert.equal(await sidebar.isVisible(),true,'Desktop starts expanded');
+    }else await page.locator('#btnSidebarOpen').click();
+    assert(await page.locator('#btnMarkerLibrary').isVisible());
+    assert.equal(await page.locator('#levelFilter').isVisible(),false);
+    await page.locator('#filterSummary').click();
+    await choose('levelFilter', '10 级');
+    assert.match(await page.locator('#filterSummary').textContent(),/1/);
+    await choose('levelFilter', '10.7 级');
+    assert.equal(await page.locator('#listCount').textContent(),'0 首');
+    await choose('levelFilter', '10 级');
+    assert.equal(await page.locator('#listCount').textContent(),'320 首');
+    await choose('difficultyFilter', 'BSC');
+    assert.equal(await page.locator('#listCount').textContent(),'0 首');
+    await page.getByRole('button',{name:'取消BSC筛选'}).click();
+    assert.equal(await page.locator('#listCount').textContent(),'320 首');
+    await page.locator('#sortSummary').click();
+    await choose('sortSelect', 'Note 数');
+    assert.equal(await page.locator('#sortDirection').inputValue(),'desc');
+    await choose('sortDirection', '升序');
+    assert.match(await page.locator('#sortSummary').textContent(),/↑/);
+    await page.reload();await page.waitForFunction(()=>window.JubeatApp?.state.songs.length===320);
+    if(width<901)await page.locator('#btnSidebarOpen').click();
+    assert.equal(await page.locator('#levelFilter').inputValue(),'10');
+    assert.equal(await page.locator('#sortDirection').inputValue(),'asc');
+    await page.locator('#filterSummary').click();
+    await page.getByRole('button',{name:'取消10 级筛选'}).click();
+    assert.equal(await page.locator('#activeLibraryFilters').isVisible(),false);
+    const bounds=await page.locator('.library-filter-panel').boundingBox();
+    assert(bounds.x>=0 && bounds.x+bounds.width<=width,'Panel stays inside viewport');
+    await page.locator('#filterSummary').press('Escape');
+    await page.locator('#btnMarkerLibrary').click();
+    assert(await page.locator('#markerList').isVisible());
+    await page.locator('#btnMarkerLibrary').click();
+    assert(await page.locator('#songList').isVisible());
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  const page=await browser.newPage();
+  await page.addInitScript(()=>localStorage.setItem('jubeat.sort','adv-notes'));
+  await page.goto(base);await page.waitForFunction(()=>window.JubeatApp?.state.songs.length===320);
+  assert.equal(await page.locator('#sortSelect').inputValue(),'notes');
+  assert.equal(await page.locator('#difficultyFilter').inputValue(),'ADV');
+  assert.equal(await page.locator('#sortDirection').inputValue(),'desc');
+  console.log('Library filters, bidirectional sorting, preference migration and desktop sidebar passed at 1280/390/320px');
+}finally{await browser.close();}

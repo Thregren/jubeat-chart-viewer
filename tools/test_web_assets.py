@@ -10,6 +10,22 @@ from package_site import portable_files
 from markers import _normalize
 
 class WebAssets(unittest.TestCase):
+    def test_content_cache_survives_hardlinks_but_detects_restored_timestamp_edits(self):
+        import os
+        from site_transaction import _link_tree
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)/'site';root.mkdir();audio=root/'audio.wav'
+            with wave.open(str(audio),'wb') as stream:
+                stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(8000);stream.writeframes(b'\0'*16000)
+            W.audio_info(root,'audio.wav')
+            stage=Path(temp)/'stage';_link_tree(root,stage)
+            with patch.object(W.wave,'open',side_effect=AssertionError('unchanged media must not be probed')):
+                self.assertEqual(W.audio_info(stage,'audio.wav')['duration'],1)
+            old=audio.stat()
+            with audio.open('r+b') as stream:stream.seek(24);stream.write((16000).to_bytes(4,'little'))
+            os.utime(audio,ns=(old.st_atime_ns,old.st_mtime_ns))
+            self.assertEqual(W.audio_info(stage,'audio.wav')['sampleRate'],16000)
+
     def test_independent_marker_timing_survives_backend_normalization(self):
         timing={'approach_ms':516.6615,'ma_hit_frame':30,'burst_ms':533.328}
         design=dict(id='tm1001',num=1001,dir='tex_l44_tm1001',prefix='TM1001',ma=94,h={'4':100},timing=timing)

@@ -107,6 +107,9 @@
     glowPairChips: $("#glowPairChips"),
     sortSelect: $("#sortSelect"),
     holdFilter: $("#holdFilter"),
+    levelFilter: $("#levelFilter"),
+    difficultyFilter: $("#difficultyFilter"),
+    sortDirection: $("#sortDirection"),
     transport: $("#transport"),
     btnCollapse: $("#btnCollapse"),
     densityCanvas: $("#densityCanvas"),
@@ -289,6 +292,9 @@
     collapsed: "jubeat.collapsed",
     sort: "jubeat.sort",
     holdFilter: "jubeat.holdFilter",
+    levelFilter: "jubeat.levelFilter",
+    difficultyFilter: "jubeat.difficultyFilter",
+    sortDirection: "jubeat.sortDirection",
     timelineFlatten: "jubeat.timelineFlatten",
   };
 

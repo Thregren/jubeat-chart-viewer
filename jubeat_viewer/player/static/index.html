@@ -7,17 +7,17 @@
         content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>jubeat 谱面确认</title>
   <meta name="theme-color" content="#0a0d14" />
-  <link rel="manifest" href="static/manifest.json?v=0.7.33" />
-  <link rel="icon" type="image/png" sizes="32x32" href="static/favicon-v2.png?v=0.7.33" />
-  <link rel="apple-touch-icon" sizes="180x180" href="static/apple-touch-icon-v2.png?v=0.7.33" />
+  <link rel="manifest" href="static/manifest.json?v=0.7.34" />
+  <link rel="icon" type="image/png" sizes="32x32" href="static/favicon-v2.png?v=0.7.34" />
+  <link rel="apple-touch-icon" sizes="180x180" href="static/apple-touch-icon-v2.png?v=0.7.34" />
   <!-- nginx 给 js/css 挂了 12h 缓存：改完 static/ 下任何一个文件都要把 ?v= 一起改掉
        （下面几个都要改，漏一个那个文件就会继续吃 12h 缓存）。 -->
-  <link rel="stylesheet" href="static/radar.css?v=0.7.33">
-  <link rel="stylesheet" href="static/style.css?v=0.7.33&ui=welcome-20261117&memo-view=4" />
-  <link rel="stylesheet" href="static/theme-early.css?v=0.7.33" />
-  <link rel="stylesheet" href="static/theme-late.css?v=0.7.33" />
-  <link rel="stylesheet" href="static/theme-panel.css?v=0.7.33" />
-  <template id="record-style"><link rel="stylesheet" href="static/record.css?v=0.7.33" /></template>
+  <link rel="stylesheet" href="static/radar.css?v=0.7.34">
+  <link rel="stylesheet" href="static/style.css?v=0.7.34&ui=welcome-20261117&memo-view=4" />
+  <link rel="stylesheet" href="static/theme-early.css?v=0.7.34" />
+  <link rel="stylesheet" href="static/theme-late.css?v=0.7.34" />
+  <link rel="stylesheet" href="static/theme-panel.css?v=0.7.34" />
+  <template id="record-style"><link rel="stylesheet" href="static/record.css?v=0.7.34" /></template>
 </head>
 <body>
   <div id="app">
@@ -34,7 +34,7 @@
             <!-- 版本号写在这里（tools/set_version.py 会一起同步），app.js 启动时
                  再用 script 标签上的 ?v= 覆盖一次 —— 两层都改，就不会出现
                  「HTML 更新了但脚本被缓存住」导致这里空着的情况。 -->
-            <span class="brand-ver" id="brandVer" title="前端版本">v0.7.33</span>
+            <span class="brand-ver" id="brandVer" title="前端版本">v0.7.34</span>
           </h1>
           <p class="brand-credit">由 Thregren 开发</p>
         </div>
@@ -58,33 +58,35 @@
                  aria-label="搜索曲目" title="忽略符号匹配：输入 SCU 也能搜到 S-C-U" />
           <button id="btnClearSearch" class="search-clear" type="button" aria-label="清除搜索" title="清除搜索"><span aria-hidden="true">×</span></button>
         </div>
-        <button id="btnPopular" class="hot-songs-toggle" type="button" aria-pressed="false"
-                aria-controls="songList" title="显示近 7 日加载次数最高的 30 首歌曲" hidden>7日热门</button>
+
         <button id="btnMarkerLibrary" class="marker-library-toggle" type="button"
                 aria-pressed="false" aria-controls="songList markerList">图选 Marker</button>
       </div>
 
-      <div class="library-filter-row" id="libraryFilters" role="group" aria-label="筛选与排序">
-        <label class="version-filter-control"><select id="versionFilter" aria-label="机台版本" tabindex="-1" aria-hidden="true">
-          <option value="">全部版本</option>
-        </select><button id="btnVersionLibrary" type="button" aria-label="选择机台版本" aria-controls="versionList" aria-expanded="false">全部版本</button></label>
-        <label><select id="holdFilter" aria-label="长押筛选">
-          <option value="">全部谱面</option>
-          <option value="hold">长押</option>
-          <option value="nohold">非长押</option>
-        </select></label>
-        <label class="library-sort"><select id="sortSelect" aria-label="排序方式">
-          <option value="title">按曲名排序</option>
-          <option value="version">推出版本（旧→新）</option>
-          <option value="bsc-lv">BSC 难度（高→低）</option>
-          <option value="adv-lv">ADV 难度（高→低）</option>
-          <option value="ext-lv">EXT 难度（高→低）</option>
-          <option value="bsc-notes">BSC note 数（多→少）</option>
-          <option value="adv-notes">ADV note 数（多→少）</option>
-          <option value="ext-notes">EXT note 数（多→少）</option>
-        </select></label>
+      <div class="library-tools" id="libraryFilters" role="group" aria-label="筛选与排序">
+        <button id="returnLibrary" class="ghost-btn" type="button" hidden>返回曲库</button>
+        <details id="filterDetails" class="library-popover">
+          <summary id="filterSummary">筛选</summary>
+          <div class="library-filter-panel">
+            <label class="version-filter-control"><span>版本</span><select id="versionFilter" aria-label="机台版本" tabindex="-1" aria-hidden="true"><option value="">全部版本</option></select><button id="btnVersionLibrary" type="button" aria-label="选择机台版本" aria-controls="versionList" aria-expanded="false">全部版本</button></label>
+            <label><span>等级</span><select id="levelFilter" aria-label="等级筛选"><option value="">全部等级</option><option value="1">1 级</option><option value="2">2 级</option><option value="3">3 级</option><option value="4">4 级</option><option value="5">5 级</option><option value="6">6 级</option><option value="7">7 级</option><option value="8">8 级</option><option value="9">9 级</option><option value="10">10 级</option><option value="10.1">10.1 级</option><option value="10.2">10.2 级</option><option value="10.3">10.3 级</option><option value="10.4">10.4 级</option><option value="10.5">10.5 级</option><option value="10.6">10.6 级</option><option value="10.7">10.7 级</option><option value="10.8">10.8 级</option><option value="10.9">10.9 级</option></select></label>
+            <label><span>难度</span><select id="difficultyFilter" aria-label="谱面难度"><option value="">不限难度</option><option value="BSC">BSC</option><option value="ADV">ADV</option><option value="EXT">EXT</option></select></label>
+            <label><span>长押</span><select id="holdFilter" aria-label="长押筛选"><option value="">不限长押</option><option value="hold">长押</option><option value="nohold">非长押</option></select></label>
+      <div id="activeLibraryFilters" class="library-filter-chips" aria-label="已选筛选条件" hidden></div>
+            <button id="resetLibraryFilters" class="ghost-btn" type="button">清除筛选</button>
+          </div>
+        </details>
+        <details id="sortDetails" class="library-popover">
+          <summary id="sortSummary">曲名 ↑</summary>
+          <div class="library-sort-panel">
+            <label>排序字段<select id="sortSelect" aria-label="排序方式"><option value="title">曲名</option><option value="version">版本</option><option value="level">等级</option><option value="notes">Note 数</option></select></label>
+            <label>排序方向<select id="sortDirection" aria-label="排序方向"><option value="asc">升序 ↑</option><option value="desc">降序 ↓</option></select></label>
+            <p id="sortHint">等级和 Note 数按符合筛选的谱面最高值排序。</p>
+          </div>
+        </details>
+        <button id="btnPopular" class="hot-songs-toggle" type="button" aria-pressed="false"
+                aria-controls="songList" title="显示近 7 日加载次数最高的 30 首歌曲" hidden>7日热门</button>
         <span id="listCount" aria-live="polite">加载中…</span>
-        <button id="resetLibraryFilters" class="ghost-btn" type="button">重置</button>
       </div>
 
       <ul id="songList" class="song-list" aria-label="曲目列表"></ul>
@@ -96,6 +98,7 @@
       <div class="stage-toolbar">
         <button id="btnSidebarOpen" class="mobile-bar" type="button" aria-label="打开曲库">
           <span class="mobile-bar-icon" aria-hidden="true">☰</span>
+          <span class="sidebar-expand-label" aria-hidden="true">展开</span>
         </button>
         <div class="stage-theme">
           <button id="themeToggle" type="button" aria-label="切换主题" aria-expanded="false" aria-controls="themePicker">
@@ -470,43 +473,43 @@
     </div>
   </dialog>
 
-  <script src="static/sfx.js?v=0.7.33&ui=clap"></script>
-  <script src="static/song-links.js?v=0.7.33"></script>
-  <script src="static/background-stories-index.js?v=0.7.33"></script>
-  <script src="static/background-stories.js?v=0.7.33"></script>
-  <script src="static/core.js?v=0.7.33"></script>
-  <script src="static/runtime.js?v=0.7.33"></script>
-  <script src="static/services.js?v=0.7.33"></script>
+  <script src="static/sfx.js?v=0.7.34&ui=clap"></script>
+  <script src="static/song-links.js?v=0.7.34"></script>
+  <script src="static/background-stories-index.js?v=0.7.34"></script>
+  <script src="static/background-stories.js?v=0.7.34"></script>
+  <script src="static/core.js?v=0.7.34"></script>
+  <script src="static/runtime.js?v=0.7.34"></script>
+  <script src="static/services.js?v=0.7.34"></script>
   <!-- 录制模式（?rec=1）：必须在 app 各层之前跑，它要在播放器读设置前把录制预设写进 localStorage -->
-  <template id="record-code"><script src="static/record.js?v=0.7.33&ui=clap"></script></template>
-  <script src="static/optional-assets.js?v=0.7.33"></script>
+  <template id="record-code"><script src="static/record.js?v=0.7.34&ui=clap"></script></template>
+  <script src="static/optional-assets.js?v=0.7.34"></script>
   <!-- 播放器逻辑分九层，共用 window.JubeatApp；顺序不能动（后面的层解构前面的层） -->
-  <script src="static/version-data.js?v=0.7.33"></script>
-<script src="static/app-base.js?v=0.7.33&ui=clap"></script>
-  <script src="static/app-audio.js?v=0.7.33&ui=clap"></script>
-  <script src="static/first-marker.js?v=0.7.33"></script>
-  <script src="static/app-marker.js?v=0.7.33&ui=hold-arrow-opacity&memo=2"></script>
-  <template id="radar-core"><script src="static/radar.js?v=0.7.33"></script></template>
-  <template id="radar-references"><script src="static/radar-references.js?v=0.7.33"></script></template>
-  <script src="static/app-radar.js?v=0.7.33"></script>
-  <script src="static/app-density.js?v=0.7.33&radar=20261117&memo=1"></script>
-  <script src="static/rhythm-timeline.js?v=0.7.33&division=6"></script>
-  <script src="static/app-timeline.js?v=0.7.33&division=6"></script>
-  <script src="static/directory.js?v=0.7.33"></script>
-  <script src="static/list-images.js?v=0.7.33"></script>
-  <script src="static/visitor-queue.js?v=0.7.33"></script>
-  <script src="static/app-visitors.js?v=0.7.33&ui=chart-loads-20261102"></script>
-  <script src="static/app-library.js?v=0.7.33&ui=welcome-20261117&memo=1"></script>
-  <script src="static/library-filters.js?v=0.7.33&ui=version-picker-20261112"></script>
-  <script src="static/marker-library.js?v=0.7.33&ui=version-picker-20261112"></script>
-  <script src="static/version-library.js?v=0.7.33&ui=version-picker-20261112-2"></script>
-  <script src="static/app-player.js?v=0.7.33"></script>
-  <script src="static/app-render.js?v=0.7.33&memo-view=1"></script>
-  <script src="static/app-wiring.js?v=0.7.33&ui=clap"></script>
-  <script src="static/memo-generator.js?v=0.7.33&memo-view=6"></script>
-  <script src="static/app-memo.js?v=0.7.33&memo-view=7"></script>
-  <script src="static/app.js?v=0.7.33&memo=1"></script>
-  <script src="static/app-welcome.js?v=0.7.33"></script>
-  <script src="static/app-exc.js?v=0.7.33"></script>
+  <script src="static/version-data.js?v=0.7.34"></script>
+<script src="static/app-base.js?v=0.7.34&ui=clap"></script>
+  <script src="static/app-audio.js?v=0.7.34&ui=clap"></script>
+  <script src="static/first-marker.js?v=0.7.34"></script>
+  <script src="static/app-marker.js?v=0.7.34&ui=hold-arrow-opacity&memo=2"></script>
+  <template id="radar-core"><script src="static/radar.js?v=0.7.34"></script></template>
+  <template id="radar-references"><script src="static/radar-references.js?v=0.7.34"></script></template>
+  <script src="static/app-radar.js?v=0.7.34"></script>
+  <script src="static/app-density.js?v=0.7.34&radar=20261117&memo=1"></script>
+  <script src="static/rhythm-timeline.js?v=0.7.34&division=6"></script>
+  <script src="static/app-timeline.js?v=0.7.34&division=6"></script>
+  <script src="static/directory.js?v=0.7.34"></script>
+  <script src="static/list-images.js?v=0.7.34"></script>
+  <script src="static/visitor-queue.js?v=0.7.34"></script>
+  <script src="static/app-visitors.js?v=0.7.34&ui=chart-loads-20261102"></script>
+  <script src="static/app-library.js?v=0.7.34&ui=welcome-20261117&memo=1"></script>
+  <script src="static/library-filters.js?v=0.7.34&ui=version-picker-20261112"></script>
+  <script src="static/marker-library.js?v=0.7.34&ui=version-picker-20261112"></script>
+  <script src="static/version-library.js?v=0.7.34&ui=version-picker-20261112-2"></script>
+  <script src="static/app-player.js?v=0.7.34"></script>
+  <script src="static/app-render.js?v=0.7.34&memo-view=1"></script>
+  <script src="static/app-wiring.js?v=0.7.34&ui=clap"></script>
+  <template id="memo-core"><script src="static/memo-generator.js?v=0.7.34&memo-view=6"></script></template>
+  <script src="static/app-memo.js?v=0.7.34&memo-view=7"></script>
+  <script src="static/app.js?v=0.7.34&memo=1"></script>
+  <script src="static/app-welcome.js?v=0.7.34"></script>
+  <script src="static/app-exc.js?v=0.7.34"></script>
 </body>
 </html>

@@ -180,7 +180,7 @@ button, input, select {
 
 .search-block input,
 .search-block select,
-.library-filter-row select,
+.library-tools select,
 .ctl select,
 .ctl input[type="number"] {
   width: 100%;
@@ -193,7 +193,7 @@ button, input, select {
 
 .search-block input:focus-visible,
 .search-block select:focus-visible,
-.library-filter-row select:focus-visible,
+.library-tools select:focus-visible,
 .ctl select:focus-visible,
 .ctl input:focus-visible,
 button:focus-visible,
@@ -1369,6 +1369,7 @@ input[type="range"] {
 .theme-picker button:focus-visible { outline-offset: -2px; }
 .theme-picker button[aria-pressed="true"]::after { content: "✓" / ""; color: var(--amber); }
 .mobile-bar { display: none; }
+.sidebar-expand-label { display:none; }
 
 /* —— 移动端：曲库变抽屉，面板占满，控件加大 —— */
 @media (max-width: 900px) {
@@ -1842,7 +1843,7 @@ input[type="range"] {
 #timeNow, #timeTotal { display: inline-block; min-width: 8ch; text-align: right; }
 
 /* Library filters stay visible below the search and list tools. */
-.search-block { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 10px 12px 4px; flex: 0 0 auto; }
+.search-block { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 10px 12px 4px; flex: 0 0 auto; }
 .search-block > button { white-space: nowrap; font-size: 11px; min-height: 40px; padding: 4px 7px; border-radius: 6px; }
 .library-search-row { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
 .library-search-row > input { min-width: 0; width:100%; height:40px; padding-right: 44px; font-size:13px; }
@@ -1851,16 +1852,6 @@ input[type="range"] {
 .search-clear span { display:grid; place-items:center; width:21px; height:21px; border-radius:50%; background:var(--line); color:var(--ink); font-size:17px; line-height:1; }
 .search-clear:hover span { background:var(--muted); color:var(--cabinet); }
 .library-search-row > input:placeholder-shown + .search-clear { visibility:hidden; pointer-events:none; }
-.library-filter-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.25fr) auto auto; align-items:center; gap:6px; padding:2px 12px 10px; flex:0 0 auto; }
-.library-filter-row > label { min-width:0; display:grid; gap:4px; font-size:11px; color:var(--muted); }
-.library-filter-row select {
-  width:100%; min-width:0; height:36px; padding:0 3px; font-size:12px; text-align:center; text-align-last:center;
-  appearance:none; -webkit-appearance:none;
-  background-image:none;
-}
-.library-filter-row select.filter-active { color:var(--amber); border-color:var(--amber); }
-.library-filter-row select.filter-active option { color:var(--ink); background:var(--cabinet); }
-.library-filter-row .version-filter-control { position:relative; }
 .version-filter-control > select { opacity:0; pointer-events:none; }
 .version-filter-control > button { position:absolute; inset:0; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--line); border-radius:8px; background:var(--void); color:var(--muted); font-size:12px; cursor:pointer; }
 .version-filter-control > button.filter-active, .version-filter-control > button[aria-expanded="true"] { color:var(--amber); border-color:var(--amber); }
@@ -1877,12 +1868,9 @@ input[type="range"] {
   grid-column: -2 / -1; grid-row: 1 / -1; justify-self: end;
   color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.library-filter-row .ghost-btn { height:36px; min-height:36px; padding:0 6px; font-size:11px; white-space:nowrap; }
 @media (max-width: 360px) {
   .sidebar { width: min(calc(100vw - 4px), 360px); }
-  .library-filter-row { gap: 3px; }
 }
-.library-filter-row > #listCount { white-space:nowrap; color:var(--muted); font-size:10px; font-variant-numeric:tabular-nums; }
 
 /* A static accent ties the header mark to the selected CSS palette. */
 :root[data-theme] .brand-mark span:nth-child(1) { box-shadow: 0 0 12px rgba(var(--theme-rgb), .65); }
@@ -2062,3 +2050,66 @@ body:not(.private-play-active) .stage .pad .idx {
 .stage.is-welcome > .welcome {
   padding-top: max(48px, calc(42px + env(safe-area-inset-top)));
 }
+
+/* Library controls: keep search and Marker in place; reveal secondary settings on demand. */
+.library-tools { position:relative; display:flex; align-items:center; gap:8px; padding:0 12px 8px; flex:0 0 auto; }
+.library-tools > #listCount { margin-left:auto; color:var(--muted); font-size:11px; white-space:nowrap; }
+.library-popover > summary { list-style:none; cursor:pointer; border:1px solid var(--line); border-radius:8px; padding:8px 11px; color:var(--muted); font-size:12px; }
+.library-popover > summary::-webkit-details-marker { display:none; }
+.library-popover[open] > summary { color:var(--amber); border-color:var(--amber); }
+.library-filter-panel, .library-sort-panel { position:absolute; left:12px; right:12px; top:40px; z-index:20; padding:14px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border:1px solid var(--line); border-radius:12px; background:var(--cabinet); box-shadow:0 12px 28px #0006; }
+.library-tools label { display:grid; gap:6px; color:var(--muted); font-size:12px; min-width:0; }
+.library-tools select { width:100%; min-width:0; height:36px; font-size:12px; }
+.library-tools .version-filter-control { position:relative; }
+.library-tools .version-filter-control > button { top:22px; height:36px; }
+.library-filter-panel > button { grid-column:1/-1; justify-self:end; font-size:12px; }
+.library-sort-panel p { grid-column:1/-1; margin:0; font-size:11px; color:var(--muted); line-height:1.6; }
+.library-filter-chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; flex:0 0 auto; }
+.library-filter-chips[hidden] { display:none; }
+.library-filter-chips button { border:1px solid var(--line); background:var(--void); color:var(--amber); border-radius:16px; padding:4px 9px; font-size:11px; cursor:pointer; }
+.library-tools.filters-disabled summary { opacity:.5; }
+.lv-chip.filter-match { outline:2px solid var(--ink); outline-offset:2px; }
+
+.library-tools > .hot-songs-toggle { padding:6px; font-size:11px; min-height:32px; }
+
+@media (min-width:901px) {
+  .sidebar-toggle { display:inline-flex; align-items:center; justify-content:center; min-width:32px; height:32px; }
+  #app.sidebar-closed { grid-template-columns:minmax(0,1fr); }
+  #app.sidebar-closed > .sidebar { display:none; }
+  #app.sidebar-closed .stage-toolbar > .mobile-bar {
+    position:fixed;
+    top:72px;
+    left:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    width:26px;
+    height:64px;
+    border-left:0;
+    border-radius:0 8px 8px 0;
+    box-shadow:0 2px 8px #0002;
+  }
+  #app.sidebar-closed .mobile-bar-icon { display:none; }
+  #app.sidebar-closed .sidebar-expand-label {
+    display:block;
+    writing-mode:vertical-rl;
+    font-size:12px;
+    letter-spacing:3px;
+  }
+}
+
+.library-tools.filters-disabled #filterDetails, .library-tools.filters-disabled #sortDetails { display:none; }
+.library-tools > [hidden] { display:none; }
+
+/* Keep selected conditions inside the floating panel: the library keeps one control row. */
+.library-tools { gap:6px; padding-bottom:5px; }
+.library-popover > summary { padding:5px 9px; }
+.library-filter-panel, .library-sort-panel { top:32px; padding:10px; gap:8px; }
+.library-filter-panel .library-filter-chips { grid-column:1/-1; padding:0; gap:4px; }
+.library-choice { position:relative; display:grid; gap:4px; color:var(--muted); font-size:12px; min-width:0; }
+.library-choice-toggle { min-width:0; width:100%; min-height:30px; padding:4px 8px; text-align:left; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:var(--cabinet); font:inherit; cursor:pointer; }
+.library-choice-toggle[aria-expanded="true"] { border-color:var(--amber); }
+.library-choice-picker { top:100%; left:0; right:auto; width:100%; z-index:30; max-height:min(340px,45dvh); box-sizing:border-box; }
+.library-choice-picker[hidden] { display:none; }
+.library-tools .version-filter-control > button { top:20px; height:30px; }
+.library-tools > .hot-songs-toggle { min-height:28px; padding:4px; }

@@ -3,7 +3,7 @@
   "use strict";
   const A = window.JubeatApp;
   const Runtime = window.JubeatRuntime;
-  const Memo = window.JubeatMemo;
+  let Memo = window.JubeatMemo;
   const toggle = document.getElementById("btnMemo");
   const panel = document.getElementById("memoPanel");
   const list = document.getElementById("memoList");
@@ -64,6 +64,11 @@
   }
 
   async function makeMemo(selected, signal) {
+    if (!Memo) {
+      await window.JubeatLoadScript("memo-core");
+      Memo = window.JubeatMemo;
+    }
+    if (signal.aborted) return null;
     const { chart, parsed, readExact } = selected;
     if (readExact) {
       try {

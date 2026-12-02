@@ -9,6 +9,20 @@ from build_share_pages import build_share_pages,song_key
 import patch_share_pages
 
 class SharePages(unittest.TestCase):
+    def test_unchanged_covers_skip_decode_and_corrupt_outputs_regenerate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);cover=root/'cover.png';Image.new('RGB',(400,400),'red').save(cover)
+            rows=[{'id':'a','assets':{'cover':'cover.png'}},{'id':'b','assets':{'cover':'cover.png'}}]
+            out=root/'out'
+            with patch.object(Image,'open',wraps=Image.open) as opened:
+                result=build_share_pages(root,out,songs=rows)
+                self.assertEqual(opened.call_count,1)
+            with patch.object(Image,'open',side_effect=AssertionError('cached cover decoded')):
+                build_share_pages(root,out,songs=rows)
+            image=out/result['pages'][0]['image'];image.write_bytes(b'broken')
+            with patch.object(Image,'open',wraps=Image.open) as opened:
+                build_share_pages(root,out,songs=rows);self.assertEqual(opened.call_count,1)
+
     def test_incremental_patch_follows_current_manifest_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as temp:
             top = Path(temp).resolve()

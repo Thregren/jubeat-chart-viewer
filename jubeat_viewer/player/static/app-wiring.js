@@ -151,6 +151,7 @@
   A.bindChoicePicker = bindChoicePicker;
 
   function bindEvents() {
+    A.libraryFilters?.installPickers();
     window.JubeatSongLinks.install(A);
     window.JubeatBackgroundStories?.install(A);
     const themeToggle = document.getElementById('themeToggle');
@@ -303,6 +304,9 @@
         collapsed: store(STORAGE.collapsed),
         sort: store(STORAGE.sort),
         holdFilter: store(STORAGE.holdFilter),
+        levelFilter: store(STORAGE.levelFilter),
+        difficultyFilter: store(STORAGE.difficultyFilter),
+        sortDirection: store(STORAGE.sortDirection),
       };
       els.autoPreview.checked = !recording && (saved.autoPreview == null || textOf(saved.autoPreview) === "1");
       // 旧分组及其它非法值迁移到「点击」，再恢复下拉框。
@@ -391,8 +395,17 @@
       }
       updateGlowChips();
       updateABButton();
+      const legacySort = /^(bsc|adv|ext)-(lv|notes)$/.exec(saved.sort || "");
+      if (legacySort) {
+        saved.sort = legacySort[2] === "lv" ? "level" : "notes";
+        saved.difficultyFilter ??= legacySort[1].toUpperCase();
+        saved.sortDirection ??= "desc";
+      }
       if (saved.sort) restoreSelectValue(els.sortSelect, saved.sort);
+      if (saved.difficultyFilter) restoreSelectValue(els.difficultyFilter, saved.difficultyFilter);
+      if (saved.sortDirection) restoreSelectValue(els.sortDirection, saved.sortDirection);
       if (saved.holdFilter != null) restoreSelectValue(els.holdFilter, saved.holdFilter);
+      if (saved.levelFilter != null) restoreSelectValue(els.levelFilter, saved.levelFilter);
       // 窄屏默认收起选项，给面板留空间
       const narrow = window.matchMedia("(max-width: 900px)").matches;
       setCollapsed(saved.collapsed != null ? textOf(saved.collapsed) === "1" : narrow);
@@ -400,6 +413,16 @@
 
     els.sortSelect.addEventListener("change", () => {
       store(STORAGE.sort, els.sortSelect.value);
+      els.sortDirection.value = ["level", "notes"].includes(els.sortSelect.value) ? "desc" : "asc";
+      store(STORAGE.sortDirection, els.sortDirection.value);
+      renderList();
+    });
+    for (const key of ["difficultyFilter", "sortDirection"]) els[key].addEventListener("change", () => {
+      store(STORAGE[key], els[key].value);
+      renderList();
+    });
+    els.levelFilter.addEventListener("change", () => {
+      store(STORAGE.levelFilter, els.levelFilter.value);
       renderList();
     });
     els.holdFilter.addEventListener("change", () => {

@@ -116,7 +116,12 @@
       const about = els.sidebar.querySelector('.brand-about');
       if (about) about.open = false;
     }
-    els.sidebar.classList.toggle("hidden", narrow ? !open : false);
+    els.sidebar.classList.toggle("hidden", !open);
+    document.getElementById("app").classList.toggle("sidebar-closed", !open);
+    if (!open && els.sidebar.contains(document.activeElement)) els.btnSidebarOpen.focus();
+    els.sidebar.inert = !open;
+    els.btnSidebar.setAttribute("aria-expanded", String(open));
+    els.btnSidebarOpen.setAttribute("aria-expanded", String(open));
     const scrim = document.querySelector(".scrim");
     if (scrim) scrim.hidden = !(narrow && open);
     layoutCanvas();
@@ -189,12 +194,9 @@
     } finally { libraryRequests.finish(request); }
   }
 
-  /** 是否有长押：索引里每个难度都记了 holds 数（曲名带 [2] 的通常就是长押版） */
-  function hasHold(song) {
-    return songMeta(song).hasHold;
-  }
-
   // 保留最近一组筛选结果和排序结果，切换排序时复用筛选结果。调用方只读。
+  function hasHold(song) { return songMeta(song).hasHold; }
+
   let filterCache = { key: null, list: [] };
   let sortCache = { key: null, list: [] };
   let popularRaw = [];
@@ -206,6 +208,17 @@
     sortCache = { key: null, list: [] };
   }
 
+  function matchesChart(c) {
+    const difficulty = els.difficultyFilter.value;
+    if (difficulty && (c.code === "BAS" ? "BSC" : c.code) !== difficulty) return false;
+    if (els.levelFilter.value) {
+      const selected = Number(els.levelFilter.value), level = Number(c.level);
+      if (Number.isInteger(selected) ? Math.floor(level) !== selected : level !== selected) return false;
+    }
+    const hold = Number(c.holds) > 0;
+    return !els.holdFilter.value || (els.holdFilter.value === "hold" ? hold : !hold);
+  }
+
   function visibleSongs() {
     if (popularMode) return popularSongs;
     const q = els.search.value.trim().toLowerCase();
@@ -214,14 +227,15 @@
     const nq = normalizeSearch(q);
     const ver = els.versionFilter.value;
     const holdMode = els.holdFilter.value;
-    const fkey = `${q}\u0000${ver}\u0000${holdMode}`;
+    const level = els.levelFilter.value;
+    const difficulty = els.difficultyFilter.value;
+    const fkey = `${q}\u0000${ver}\u0000${holdMode}\u0000${level}\u0000${difficulty}`;
     if (filterCache.key !== fkey) {
       filterCache = {
         key: fkey,
         list: state.songs.filter((s) => {
           if (ver && s.version !== ver) return false;
-          if (holdMode === "hold" && !hasHold(s)) return false;
-          if (holdMode === "nohold" && hasHold(s)) return false;
+          if ((holdMode || level || difficulty) && !s.charts.some(matchesChart)) return false;
           if (!q) return true;
           const meta = songMeta(s);
           if (meta.searchFields.some((field) => field.includes(q))) return true;
@@ -231,7 +245,7 @@
       sortCache = { key: null, list: [] };
     }
     const mode = els.sortSelect.value;
-    const skey = `${fkey}\u0000${mode}`;
+    const skey = `${fkey}\u0000${mode}\u0000${els.sortDirection.value}`;
     if (sortCache.key !== skey) {
       // slice() 出一份副本再排：sortSongs 是就地排序，直接排缓存数组会污染 filterCache
       sortCache = { key: skey, list: sortSongs(filterCache.list.slice(), mode) };
@@ -283,31 +297,30 @@
     renderList();
   }
 
-  /** 排序：曲名 / 推出版本（旧→新）/ 各难度等级、note 数（高→低） */
   const titleCollator = new Intl.Collator("ja", { sensitivity: "base" });
   function sortSongs(list, mode) {
-    const num = (song, code, key) => {
-      const c = chartOf(song, code);
-      if (!c) return -1;
-      // levelNum 不在索引里（省体积），排序时由 level 现算
-      if (key === "levelNum") return Number(c.level) || -1;
-      return typeof c[key] === "number" ? c[key] : -1;
-    };
-    const byTitle = (a, b) => titleCollator.compare(a.title, b.title);
-    const byVersion = (a, b) => versionRank(a.version) - versionRank(b.version) || byTitle(a, b);
-    const byChart = (code, key) => (a, b) =>
-      num(b, code, key) - num(a, code, key) || byTitle(a, b);
-    const sorters = {
-      title: byTitle,
-      version: byVersion,
-      "bsc-lv": byChart("BSC", "levelNum"),
-      "adv-lv": byChart("ADV", "levelNum"),
-      "ext-lv": byChart("EXT", "levelNum"),
-      "bsc-notes": byChart("BSC", "notes"),
-      "adv-notes": byChart("ADV", "notes"),
-      "ext-notes": byChart("EXT", "notes"),
-    };
-    return list.sort(sorters[mode] || byTitle);
+    const direction = els.sortDirection.value === "desc" ? -1 : 1;
+    const byTitle = (a, b) => titleCollator.compare(a.title, b.title) || titleCollator.compare(a.id, b.id);
+    // Compute chart values once per song, rather than once per comparison.
+    const values = new Map();
+    if (mode === "level" || mode === "notes") for (const song of list) {
+      let best = null;
+      for (const c of song.charts) {
+        if (!matchesChart(c)) continue;
+        const raw = mode === "level" ? c.level : c.notes;
+        if (raw == null || raw === "" || (mode === "notes" && c.notesKnown === false)) continue;
+        const value = Number(raw);
+        if (Number.isFinite(value) && value >= 0) best = best == null ? value : Math.max(best, value);
+      }
+      values.set(song, best);
+    }
+    return list.sort((a, b) => {
+      if (mode === "title") return direction * byTitle(a, b);
+      if (mode === "version") return direction * (versionRank(a.version) - versionRank(b.version)) || byTitle(a, b);
+      const x = values.get(a), y = values.get(b);
+      if (x == null || y == null) return x == null && y == null ? byTitle(a, b) : x == null ? 1 : -1;
+      return direction * (x - y) || byTitle(a, b);
+    });
   }
 
   // Only the bounded virtual window creates cover requests; do not layer browser
@@ -396,6 +409,8 @@
         songRows.set(song.id, row);
       }
       const {node, button, img, cover} = row;
+      button.querySelectorAll(".lv-chip").forEach(chip => chip.classList.toggle("filter-match",
+        !!(els.levelFilter.value || els.difficultyFilter.value || els.holdFilter.value) && matchesChart(chartOf(song, chip.dataset.code) || {})));
       button.tabIndex = index === tabIndex ? 0 : -1;
       button.dataset.listIndex = String(index);
       node.setAttribute('aria-posinset', String(index + 1));
@@ -433,7 +448,7 @@
     focusIndex = Math.max(0, focusedIndex);
     if (focused && focusedIndex < 0) els.search.focus({preventScroll: true});
     if (!ul.classList.contains('virtual')) ul.classList.add('virtual');
-    els.listCount.textContent = `${songs.length} 首`;
+    els.listCount.textContent = `${popularMode ? "热门 · " : ""}${songs.length} 首`;
     updateActiveSongRow();
     A.metrics ||= {};
     if (!songs.length) {
@@ -482,7 +497,7 @@
   els.btnPopular?.addEventListener("click", togglePopularMode);
   els.btnMarkerLibrary?.addEventListener("click", leavePopularMode);
   els.search.addEventListener("input", leavePopularMode);
-  for (const control of [els.versionFilter, els.holdFilter, els.sortSelect]) {
+  for (const control of [els.versionFilter, els.holdFilter, els.sortSelect, els.levelFilter, els.difficultyFilter, els.sortDirection]) {
     control.addEventListener("change", leavePopularMode);
   }
 
@@ -525,7 +540,9 @@
       if (!c) continue;
       const chip = document.createElement("span");
       chip.className = "lv-chip " + diffClass(code);
+      chip.dataset.code = code;
       chip.textContent = c.level || "?";
+      chip.classList.toggle("filter-match", !!(els.levelFilter.value || els.difficultyFilter.value || els.holdFilter.value) && matchesChart(c));
       lvset.appendChild(chip);
     }
     btn.title = [s.title, ...window.JubeatDirectory.missingLabels(s).map(x => "缺少" + x), s.resourceOnly ? "仅资源，无可玩谱面" : ""].filter(Boolean).join(" · ");

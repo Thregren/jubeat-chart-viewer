@@ -9,7 +9,7 @@ public final class PreferenceRules {
         "renderQuality", "markerNormalSpeed", "marker", "metroSound", "metroVolume", "showCombo", "firstMarker", "showNumbers", "numPerfectOnly",
         "numScale", "numAlpha", "numGlowAlpha", "numCorner", "longHoldCountdown", "numColorMode", "numColor", "showChordGlow",
         "chordGlowStyle", "phraseMult", "phraseFloor", "phraseMax", "chordGlowPair", "settingsVersion",
-        "autoPreview", "collapsed", "sort", "holdFilter", "timelineFlatten"));
+        "autoPreview", "collapsed", "sort", "holdFilter", "levelFilter", "difficultyFilter", "sortDirection", "timelineFlatten"));
     private PreferenceRules() {}
     public static boolean allowed(String key, String value) {
         return key != null && key.startsWith("jubeat.") && KEYS.contains(key.substring(7)) &&

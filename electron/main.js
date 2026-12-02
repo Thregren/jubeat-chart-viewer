@@ -75,7 +75,7 @@ function resolveSiteDir() {
 }
 
 async function openSite(dir) {
-  const frontend = stageFrontend(frontendRoot(), path.join(app.getPath('userData'), 'frontend-cache'));
+  const frontend = await stageFrontend(frontendRoot(), path.join(app.getPath('userData'), 'frontend-cache'));
   if (server) {
     await server.close();
     server = null;

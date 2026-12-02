@@ -62,7 +62,7 @@ def _build_directory(source: Path, out: Path, include_markers=True):
         if p.is_file() and not p.name.startswith('.') and p.name != story_source and not is_story_asset(p.name):
             # 前端始终复制，避免未来编辑源码影响已发布站点。
             dest = out / ('index.html' if p.name == 'index.html' else 'static/' + p.name)
-            write_atomic(dest, p.read_bytes())
+            write_atomic(dest, p.read_bytes(), skip_identical=True)
     copy_story_assets(static, out / 'static', complete=not (out / 'data/background-stories.json').is_file())
     if include_markers:
         manifest = markers.manifest()

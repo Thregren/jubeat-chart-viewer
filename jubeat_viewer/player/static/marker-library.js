@@ -5,7 +5,7 @@
   const toggle = document.getElementById('btnMarkerLibrary');
   const list = document.getElementById('markerList');
   if (!toggle || !list) return;
-  const filters = [els.versionFilter, els.sortSelect, els.holdFilter];
+  const filters = [els.versionFilter, els.sortSelect, els.holdFilter, els.levelFilter, els.difficultyFilter, els.sortDirection];
   let active = false, saved = null, empty = null;
   const cards = new Map();
   const name = d => `#${String(d.num).padStart(2, '0')} ${d.name || d.id}`;

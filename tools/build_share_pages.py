@@ -90,18 +90,37 @@ def build_share_pages(library, out, base_url='https://ub.thregren.world/', versi
         width = height = None
         if cover and Image:
             try:
-                with Image.open(cover) as image:
-                    image = ImageOps.exif_transpose(image).convert('RGBA')
-                    background = Image.new('RGB', image.size, (10, 13, 20))
-                    background.paste(image, mask=image.getchannel('A'))
-                    image = background
-                    image.thumbnail((300, 300), getattr(Image, 'Resampling', Image).LANCZOS)
-                    width, height = image.size
-                    import io
-                    stream = io.BytesIO()
-                    image.save(stream, 'JPEG', quality=82, optimize=True)
-                    image_path = 'share/images/' + key + '-' + hashlib.sha256(stream.getvalue()).hexdigest()[:12] + '.jpg'
-                    emit(image_path, stream.getvalue())
+                from asset_hash import sha256_file
+                # Cache by content + encoder profile, independent of hardlink ctime.
+                profile = 'share-jpeg-300-q82-v1:' + Image.__version__
+                digest = hashlib.sha256((profile + sha256_file(cover)).encode()).hexdigest()
+                cache = out / '.build-state/share-images' / (digest + '.json')
+                cached = None
+                try:
+                    candidate = json.loads(cache.read_text())
+                    cached_file = safe_file(out, candidate['image'])
+                    if cached_file and sha256_file(cached_file) == candidate['sha256']:
+                        cached = candidate
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+                if cached:
+                    image_path, width, height = cached['image'], cached['width'], cached['height']
+                else:
+                    with Image.open(cover) as image:
+                        image = ImageOps.exif_transpose(image).convert('RGBA')
+                        background = Image.new('RGB', image.size, (10, 13, 20))
+                        background.paste(image, mask=image.getchannel('A'))
+                        image = background
+                        image.thumbnail((300, 300), getattr(Image, 'Resampling', Image).LANCZOS)
+                        width, height = image.size
+                        import io
+                        stream = io.BytesIO()
+                        image.save(stream, 'JPEG', quality=82, optimize=True)
+                        content = stream.getvalue()
+                        image_path = 'share/images/' + digest[:20] + '.jpg'
+                        emit(image_path, content)
+                        write(cache, json.dumps(dict(image=image_path, width=width, height=height,
+                            sha256=hashlib.sha256(content).hexdigest())).encode())
             except (OSError, ValueError, Image.DecompressionBombError):
                 image_path = None
                 cover = None

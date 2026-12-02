@@ -5,7 +5,7 @@ const KEYS = new Set([
   'markerNormalSpeed','marker','metroSound','metroVolume','showCombo','firstMarker','showNumbers', 'numPerfectOnly',
   'numScale','numAlpha','numGlowAlpha','numCorner','longHoldCountdown','numColorMode','numColor','showChordGlow',
   'chordGlowStyle','phraseMult','phraseFloor','phraseMax','chordGlowPair','settingsVersion',
-  'collapsed','sort','holdFilter','autoPreview','timelineFlatten',
+  'collapsed','sort','holdFilter','levelFilter', 'difficultyFilter', 'sortDirection','autoPreview','timelineFlatten',
 ].map(key => 'jubeat.' + key));
 const MAX_VALUE = 4096;
 function allowed(key, value = null) {

@@ -46,6 +46,8 @@ try {
     exactRequests++;
     return handleExact(route);
   });
+  const memoRequests=[];
+  page.on('request', request => { if (/memo-generator\.js/.test(request.url())) memoRequests.push(request.url()); });
   await page.goto(base.href);
   const toggle = page.getByRole('button', { name: '数字谱', exact: true });
   const memoPanel = page.locator('#memoPanel');
@@ -54,6 +56,7 @@ try {
   assert.equal(await memoPanel.isVisible(), false);
   assert.equal(await page.locator('#welcome-import-oft, [id^="match-replay"]').count(), 0);
   await page.locator('#songList button[data-song-id="memo-fixture"]').click();
+  assert.equal(memoRequests.length,0,'MEMO generator is not fetched during startup');
   await toggle.click();
   const download = async () => {
     const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
@@ -61,6 +64,7 @@ try {
   };
 
   const [extName, ext] = await download();
+  assert.equal(memoRequests.length,1,'MEMO generator loads once on demand');
   assert.equal(extName, '数字谱 _ テスト - EXT.txt');
   assert.match(ext, /EXT 10\nBPM 120/);
   assert.match(ext, /小节线按每四拍划分/);

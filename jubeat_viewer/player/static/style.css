@@ -2117,10 +2117,17 @@ body:not(.private-play-active) .stage .pad .idx {
 
 .library-tools > .hot-songs-toggle { flex-shrink:0; height:28px; min-height:28px; padding:4px; white-space:nowrap; }
 
-.library-tools > #sortDirection { display:none; }
+#sortDirection { display:none; }
 .sort-direction-toggle { flex:0 0 26px; height:28px; padding:0; border:1px solid var(--line); border-radius:8px; background:var(--cabinet); color:var(--ink); font-size:16px; cursor:pointer; }
 .sort-direction-toggle:hover { background:var(--cabinet-2); }
 .library-tools.filters-disabled .sort-direction-toggle { display:none; }
-.library-sort-panel { grid-template-columns:minmax(0,1fr); }
+.library-sort-panel { grid-template-columns:minmax(0,1fr) 30px; }
+.library-sort-panel > .sort-direction-toggle { align-self:end; height:30px; }
 .library-tools { gap:5px; }
 .library-tools .version-filter-control { max-width:96px; }
+
+.library-filter-footer { grid-column:1/-1; display:flex; align-items:center; gap:8px; min-width:0; }
+.library-filter-footer[hidden] { display:none; }
+.library-filter-footer .library-filter-chips { flex:1; flex-wrap:nowrap; overflow-x:auto; min-width:0; }
+.library-filter-footer .library-filter-chips button { flex-shrink:0; white-space:nowrap; }
+.library-filter-footer > button { flex-shrink:0; padding:4px 7px; font-size:11px; white-space:nowrap; }

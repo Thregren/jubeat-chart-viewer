@@ -32,6 +32,7 @@
     versionButton.classList.toggle('filter-active', !!version.value);
     const disabled = els.levelFilter.disabled;
     reset.disabled = !selected.length || disabled;
+    reset.parentElement.hidden = !selected.length || disabled;
     document.getElementById("returnLibrary").hidden = !A.versionLibrary?.active;
     panel.classList.toggle('filters-disabled', disabled);
     const signature = JSON.stringify([selected.map(key => [key, els[key].value, els[key].selectedOptions[0]?.textContent]), disabled]);
@@ -56,7 +57,6 @@
   directionButton.addEventListener('click', () => {
     els.sortDirection.value = els.sortDirection.value === 'asc' ? 'desc' : 'asc';
     els.sortDirection.dispatchEvent(new Event('change', {bubbles:true}));
-    sortDetails.open = false;
   });
   reset.addEventListener('click', () => {
     A.versionLibrary?.setActive(false);

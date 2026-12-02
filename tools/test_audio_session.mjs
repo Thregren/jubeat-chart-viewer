@@ -164,6 +164,19 @@ test('iOS 15 CAF compatibility streams through native media without attempting O
  assert.equal(h.fetches(),0);assert.equal(h.A.backend.mode,'element');
  assert.equal(h.audio.dataset.src,'song.caf');assert.equal(h.audio.preload,'metadata');
 });
+test('decode finishing during native playback does not retain an unused full-song PCM buffer',async()=>{
+ for(const playingFlag of [false,true]){
+  const h=player();let finishDecode;
+  h.ctx.decodeAudioData=()=>new Promise(resolve=>{finishDecode=resolve});
+  const loading=h.A.prepareBuffer('song.ogg');await turn();
+  h.A.state.playing=playingFlag;h.audio.paused=false;
+  finishDecode({length:48000*60,numberOfChannels:2,duration:60});await loading;
+  assert.equal(h.A.backend.mode,'element');assert.equal(h.audio.paused,false);
+  assert.equal(h.A.backend.buf,null);assert.equal(h.A.metrics.audioPCMBytes,0);
+  assert.equal(await h.sessions[0].decodeTail,undefined);
+  h.A.cancelAudioLoad();
+ }
+});
 test('actual player releases PCM ownership including oversized native fallback',async()=>{
  for(const oversized of [false,true]){
   const h=player();h.ctx.decodeAudioData=async()=>({length:oversized?64*1024*1024:4096,numberOfChannels:2,duration:60});

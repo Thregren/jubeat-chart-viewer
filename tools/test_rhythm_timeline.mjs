@@ -126,6 +126,9 @@ test('timeline reuses a device-pixel crop until it leaves the tile or changes se
  assert.equal(painted.length,6);
  assert.equal(A.timelineStats().merged,p.notes.length);
  open(false);
+ assert.equal(elements.get('timelineCanvas').width,1);
+ assert.equal(elements.get('timelineCanvas').height,1);
+ assert.equal(bitmap.width,0,'closing the timeline releases its offscreen tile');
  A.drawTimeline(1);
  assert.equal(A.timelineStats().merged,0);
  open(true);

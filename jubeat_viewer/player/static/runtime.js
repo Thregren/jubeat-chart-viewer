@@ -1,4 +1,4 @@
-/* Shared request lifetimes, bounded reads and input validation. */
+/* Shared resource lifetimes, bounded reads and input validation. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -242,6 +242,47 @@
       }
     }
   }
+  // Canvas backing stores live outside the JS heap. Bound their pixel bytes,
+  // and release them on eviction instead of waiting for garbage collection.
+  // Each value exclusively owns the canvases returned by canvasesOf.
+  class CanvasCache {
+    constructor(limit, byteLimit, canvasesOf = value => [value]) {
+      this.limit = limit; this.byteLimit = byteLimit; this.canvasesOf = canvasesOf;
+      this.entries = new Map(); this.bytes = 0;
+    }
+    get size() { return this.entries.size; }
+    get(key) {
+      const entry = this.entries.get(key);
+      if (!entry) return undefined;
+      this.entries.delete(key); this.entries.set(key, entry);
+      return entry.value;
+    }
+    delete(key) {
+      const entry = this.entries.get(key);
+      if (!entry) return;
+      this.entries.delete(key); this.bytes -= entry.bytes;
+      for (const canvas of this.canvasesOf(entry.value)) canvas.width = canvas.height = 0;
+    }
+    set(key, value) {
+      const old = this.entries.get(key);
+      if (old?.value === value) {
+        // A glyph set can gain another layer. Recount without releasing it.
+        this.entries.delete(key); this.bytes -= old.bytes;
+      } else this.delete(key);
+      const canvases = this.canvasesOf(value);
+      const bytes = canvases.reduce((sum, canvas) => sum + canvas.width * canvas.height * 4, 0);
+      if (bytes > this.byteLimit) {
+        for (const canvas of canvases) canvas.width = canvas.height = 0;
+        return false;
+      }
+      while (this.entries.size >= this.limit || this.bytes + bytes > this.byteLimit) {
+        this.delete(this.entries.keys().next().value);
+      }
+      this.entries.set(key, {value, bytes}); this.bytes += bytes;
+      return true;
+    }
+    clear() { for (const key of this.entries.keys()) this.delete(key); }
+  }
   function markerRate(rate, normal) {
     return normal && Number.isFinite(rate) && rate > 0 ? rate : 1;
   }
@@ -268,5 +309,5 @@
     const index = Math.min(curve.length - 2, Math.floor(position));
     return Math.min(timing.hitFrame, Math.round(curve[index] + (curve[index + 1] - curve[index]) * (position - index)));
   }
-  return { ByteBudget, pngSize, validateMarkers, markerRate, markerTiming, markerApproachFrame, RequestScope, AudioSession, readBytes, readJSON, validateLibrary, validateChart, safePath, Semaphore };
+  return { CanvasCache, ByteBudget, pngSize, validateMarkers, markerRate, markerTiming, markerApproachFrame, RequestScope, AudioSession, readBytes, readJSON, validateLibrary, validateChart, safePath, Semaphore };
 });

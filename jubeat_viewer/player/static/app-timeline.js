@@ -33,9 +33,15 @@
   (button.closest('label') || button).hidden=recording;
   button.disabled=recording;
   function clearModel() {
+    if(tile)tile.width=tile.height=0;
     model=notes=events=chart=tile=cache=viewSec=null;
     presentedAt=NaN;
     ariaAt=ariaDuration=null;
+  }
+  function releaseCanvas() {
+    clearModel();
+    canvas.width=canvas.height=1;
+    placeholder=false;
   }
   function getModel() {
     if(notes!==state.notes || events!==state.bpmEvents || chart!==state.chart) {
@@ -154,6 +160,7 @@
     const active=shown && !recording && !A.mode?.ownsFrame;
     if (activeBefore !== active) {
       activeBefore=active; wrap.hidden=!active;slot.classList.toggle("timeline-open",active);size.dirty=true;
+      if(!active)releaseCanvas();
     }
     syncDivision();
     if(!active) {
@@ -217,7 +224,7 @@
   function setShown(value) {
     if(drag)finish(null,true);
     shown=!!value&&!recording;
-    if(!shown)clearModel();
+    if(!shown)releaseCanvas();
     activeBefore=null;size.dirty=true;
     button.checked=shown;
     button.setAttribute("aria-expanded",String(shown));
@@ -296,7 +303,7 @@
   window.addEventListener("resize",resized);
   A.services.register('timeline', {dispose(){
     observer?.disconnect();window.removeEventListener('resize',resized);
-    drag=null;clearModel();
+    drag=null;releaseCanvas();
   }});
   // Measure visible notes on demand for diagnostics. The playback loop only
   // computes the crop position on frames that reuse the cached tile.

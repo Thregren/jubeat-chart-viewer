@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-02",
+  "baseline": "141d7868c6a2f0ad317aa486cbe9cfe2c564e89f",
+  "viewport": [
+    1440,
+    1000
+  ],
+  "dpr": 2,
+  "method": "Headless Edge; real 842-note EXT chart; 2400 synchronous paintFrame calls per scenario; RGBA canvas pixel estimates after explicit GC; 9 deterministic image hashes per scenario. This does not measure total process memory, GPU time, or device power.",
+  "scenarios": [
+    {
+      "name": "default",
+      "canvasBytesBefore": 11896740,
+      "canvasBytesAfter": 11716744,
+      "submitMeanMsBefore": 0.0399,
+      "submitMeanMsAfter": 0.0414,
+      "identicalImages": 9
+    },
+    {
+      "name": "glow",
+      "canvasBytesBefore": 22526108,
+      "canvasBytesAfter": 22346112,
+      "submitMeanMsBefore": 0.0644,
+      "submitMeanMsAfter": 0.0742,
+      "identicalImages": 9
+    },
+    {
+      "name": "large",
+      "canvasBytesBefore": 47729924,
+      "canvasBytesAfter": 29828768,
+      "submitMeanMsBefore": 0.1066,
+      "submitMeanMsAfter": 0.113,
+      "identicalImages": 9
+    }
+  ],
+  "timeline": {
+    "before": {
+      "open": [
+        1964,
+        220
+      ],
+      "closed": [
+        1964,
+        220
+      ]
+    },
+    "after": {
+      "open": [
+        1964,
+        220
+      ],
+      "closed": [
+        1,
+        1
+      ]
+    }
+  },
+  "idlePaints": 0,
+  "audioPCMBytes": 42475264,
+  "errors": [],
+  "recording": {
+    "identicalImages": 27,
+    "errors": [],
+    "policy": "新增实时字节预算不用于录制；录制保留原有全分辨率与缓存数量上限，防止字体采样回退。"
+  },
+  "validation": {
+    "logicTests": 311,
+    "fullCheck": "已执行检查通过；未提供正式 ./site，站点目录完整性一项跳过。临时合成站点的构建、HTTP 和浏览器检查通过。",
+    "browser": "桌面、390/320px 移动布局、PWA 画布、触摸拖动、筛选排序、数字谱下载、音频变速与反复 seek。",
+    "deployment": "本轮未部署线上。"
+  },
+  "review": [
+    {
+      "stage": "资源加载、曲库与搜索",
+      "finding": "已有并发限制、请求失效保护、虚拟列表与行复用、缩略图加载、谱面缓存数量和字节预算。未发现需要改为每帧或全量 DOM 更新的路径。"
+    },
+    {
+      "stage": "音频与播放时钟",
+      "finding": "保留 WebAudio 精确时钟、原生音频变速、序列化解码和低内存回退；修复解码完成时已在原生播放却仍保留 PCM 的路径。"
+    },
+    {
+      "stage": "rAF 与音符推进",
+      "finding": "已有增量 noteCursor、活动音符集合、回退 seek 重建、暂停停帧和 10Hz 时间文本更新；不改变时间基准或动画帧率。"
+    },
+    {
+      "stage": "Marker 与覆盖层",
+      "finding": "保留可见窗口索引、长押索引、图集和绘制池；取消过期下载，减少兼容 PNG 预加载，为实时画布缓存增加像素预算与主动释放。"
+    },
+    {
+      "stage": "可选视图",
+      "finding": "物量图和节奏轴已复用底图/瓦片，数字谱只挂载可见网格，雷达和背景故事按需计算或加载；补上关闭节奏轴的画布释放。"
+    },
+    {
+      "stage": "切歌与资源回收",
+      "finding": "显式清除旧谱面的节奏配色、数字编号、首拍提示和长押缓存引用；保留不依赖谱面对象的字形缓存供复用。"
+    },
+    {
+      "stage": "资源服务",
+      "finding": "检查 Python、Electron 与 nginx 的分块/Range 传输、缓存验证、静态哈希、压缩配置；本轮未修改部署或客户端打包配置。"
+    }
+  ]
+}

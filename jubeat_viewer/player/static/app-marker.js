@@ -12,6 +12,7 @@
   // —— 更早那层提供的接口 ——
   const { Core, QUERY, el, els, state, DEFAULT_MARKER_DESIGN, markerCfg, numCfg,
      STORAGE, PATHS, encPath, GLOW_PAIRS, store, toast, normalizeHexColor, hexRgb } = A;
+  const recording = QUERY.get("rec") === "1";
 
   // ================= marker 动画 =================
   //
@@ -117,9 +118,34 @@
     return (current && url.startsWith(current)) || (pending && url.startsWith(pending));
   }
 
+  function closeFrameSource(source) {
+    if (source?.close) source.close();
+    else if (source?.removeAttribute) source.removeAttribute('src');
+    else if (source) source.width = source.height = 0;
+  }
+
+  function releaseFrame(url, img) {
+    if (markerCfg.images.get(url) === img) markerCfg.images.delete(url);
+    img._abort?.abort();
+    closeFrameSource(img._source);
+    for (const frame of img._frames?.values() || []) closeFrameSource(frame);
+    img._source = null; img._frames?.clear(); img._ownedBytes = 0;
+    for (const [key, view] of atlasViews) if (view._parent === img) atlasViews.delete(key);
+    for (const [key, old] of lastDrawn) if (old === img || old?._parent === img) lastDrawn.delete(key);
+    // Resolve selection gates immediately; cancellation must never retry.
+    img._tries = FRAME_RETRIES; img._settled = true;
+    img.dispatchEvent(new Event('error'));
+  }
+
   function trimFrameCache(reserve = 0) {
     let bytes = 0, inactiveBytes = 0;
     for (const [url, img] of markerCfg.images) {
+      // Keep the visible design while its replacement loads, but cancel
+      // abandoned downloads now so they no longer occupy all six slots.
+      if (!pinnedFrame(url) && (!img._settled || !resourceReady(img))) {
+        releaseFrame(url, img);
+        continue;
+      }
       const size = img._ownedBytes || 0;
       bytes += size;
       if (!pinnedFrame(url)) inactiveBytes += size;
@@ -128,13 +154,10 @@
       if (markerCfg.images.size <= FRAME_CACHE_LIMIT && bytes + reserve <= FRAME_CACHE_BYTES
         && inactiveBytes <= INACTIVE_FRAME_BYTES) break;
       if (!img._settled || pinnedFrame(url)) continue;
-      markerCfg.images.delete(url);
-      img._abort?.abort();img._source?.close?.();
-      for(const frame of img._frames?.values() || [])frame.close?.();
-      for(const [key,view] of atlasViews)if(view._parent===img)atlasViews.delete(key);
-      bytes -= img._ownedBytes || 0;
-      inactiveBytes -= img._ownedBytes || 0;
-      for (const [key, old] of lastDrawn) if (old === img || old?._parent===img) lastDrawn.delete(key);
+      const size = img._ownedBytes || 0;
+      releaseFrame(url, img);
+      bytes -= size;
+      inactiveBytes -= size;
     }
   }
 
@@ -179,9 +202,7 @@
         // A queued frame skipped after selecting another design is cancelled,
         // not a permanently failed resource. Remove it so selecting it again
         // can create a fresh download instead of reusing an empty cached frame.
-        if (markerCfg.images.get(url) === img) markerCfg.images.delete(url);
-        for (const [key, view] of atlasViews) if (view._parent === img) atlasViews.delete(key);
-        img._tries=FRAME_RETRIES;img._settled=true;img.dispatchEvent(new Event('error'));return;
+        releaseFrame(url, img);return;
       }
       const abort = new AbortController(); img._abort = abort;
       const timer=setTimeout(()=>abort.abort(),20000);
@@ -223,12 +244,12 @@
         assertCurrent();
         img.naturalWidth=source.width;img.naturalHeight=source.height;
         // 每个分帧都已经有独立的位图。整张图集只在裁切期间需要。
-        if(crops.size)source.close?.();
+        if(crops.size)closeFrameSource(source);
         img._frames=crops;img._ownedBytes=crops.size?frameBytes:sheetBytes;
         img._source=crops.size?null:source;img.complete=true;
         img.dispatchEvent(new Event('load'));
       } catch (_) {
-        if(img._source!==source){source?.close?.();for(const frame of crops.values())frame.close?.();}
+        if(img._source!==source){closeFrameSource(source);for(const frame of crops.values())closeFrameSource(frame);}
         img.complete=true;img.dispatchEvent(new Event('error'));
       } finally {reservedFrameBytes-=reserved;clearTimeout(timer);img._settled=true;trimFrameCache();}
     }).catch(()=>{});
@@ -441,7 +462,8 @@
   function gateFrameUrls(design) {
     if(design.atlases?.MA)return [markerUrl(design.atlases.MA.file)];
     const urls = [];
-    const ma = Math.max(0, Number(design.ma) || 0);
+    // After the hit, playback uses H instead of the remaining MA frames.
+    const ma = Math.min(Math.max(0, Number(design.ma) || 0), maHitFrame(design) + 1);
     for (let i = 0; i < ma; i++) urls.push(frameUrl(design, "MA", i));
     return urls;
   }
@@ -506,8 +528,9 @@
       return;
     }
     setMarkerBusy(true);
-    Promise.race([gate, new Promise((r) => window.setTimeout(r, SELECT_GATE_MS))])
-      .then(() => commitDesign(design, token));
+    let gateTimer;
+    Promise.race([gate, new Promise((r) => { gateTimer = window.setTimeout(r, SELECT_GATE_MS); })])
+      .then(() => { clearTimeout(gateTimer); commitDesign(design, token); });
   }
 
   function commitDesign(design, token) {
@@ -977,33 +1000,31 @@
     target.restore();
   }
 
-  const vSprites = new Map();
-  const V_SPRITE_LIMIT = 24;
+  const vSprites = new window.JubeatRuntime.CanvasCache(24, recording ? Infinity : 2 * 1024 * 1024);
   function vSprite(w, h, tint, light) {
     const dpr = canvasW > 0 ? canvas.width / canvasW : 1;
     const key = `${w.toFixed(2)}:${h.toFixed(2)}:${dpr}:${tint || ""}:${light}`;
     const cached = vSprites.get(key);
-    if (cached) {
-      vSprites.delete(key);
-      vSprites.set(key, cached);
-      return cached;
-    }
+    if (cached) return cached;
+    const pixelW = Math.max(1, Math.round(w * dpr)), pixelH = Math.max(1, Math.round(h * dpr));
+    if (pixelW * pixelH * 4 > vSprites.byteLimit) return null;
     const sprite = document.createElement("canvas");
-    sprite.width = Math.max(1, Math.round(w * dpr));
-    sprite.height = Math.max(1, Math.round(h * dpr));
+    sprite.width = pixelW;
+    sprite.height = pixelH;
     const target = sprite.getContext("2d");
     if (!target) return null;
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
     target.translate(w / 2, 0);
     paintV(target, w, h, tint, light);
-    if (vSprites.size >= V_SPRITE_LIMIT) vSprites.delete(vSprites.keys().next().value);
-    vSprites.set(key, sprite);
-    return sprite;
+    return vSprites.set(key, sprite) ? sprite : null;
   }
 
   function drawV(w, h, tint, light) {
     const sprite = vSprite(w, h, tint, light);
-    if (!sprite) return;
+    if (!sprite) {
+      paintV(ctx, w, h, tint, light);
+      return;
+    }
     ctx.drawImage(sprite, -w / 2, 0, w, h);
   }
 
@@ -1309,7 +1330,6 @@
 
   // 缓存按谱面对象刷新；拖动、暂停和重编号不会改变节奏分组。
   let rhythmNotes = null, noteRhythmColors = null;
-  const recording = QUERY.get("rec") === "1";
   function numColorHex(note) {
     if(A.mode?.rhythmColor)return normalizeHexColor(A.mode.rhythmColor(note)||numCfg.color);
     if (!recording && numCfg.colorMode === "rhythm") {
@@ -1387,8 +1407,10 @@
 
   // 序号字形只随文字 / 字体 / 配色变化，呼吸却每帧都在变。把字形和描边预栅格化，
   // 每帧只调整 globalAlpha 后贴图。
-  const glyphLayers = new Map();
-  const GLYPH_CACHE_LIMIT = 64;
+  // Recording keeps its original full-resolution/count-limited cache: falling
+  // back to direct text changes subpixel sampling and slows dense large text.
+  const glyphLayers = new window.JubeatRuntime.CanvasCache(64, recording ? Infinity : 12 * 1024 * 1024,
+    layers => Object.values(layers).filter(Boolean).map(layer => layer.sprite));
   let glyphCacheDpr = 0;
   let glyphScratch = null;
 
@@ -1437,8 +1459,6 @@
       : `${text}|${layout.font}|${layout.corner}|${Math.ceil(layout.padW)}|${Math.ceil(layout.padH)}|${palette.fill}|${palette.outline}|${rgb}`;
     const cached = glyphLayers.get(key);
     if (cached && (!wantGlow || cached.glowInner && cached.glowOuter) && (!wantSolid || cached.solid)) {
-      glyphLayers.delete(key);
-      glyphLayers.set(key, cached);
       return cached;
     }
 
@@ -1454,7 +1474,7 @@
     const bitmapW = Math.max(1, Math.round(cssW * dpr)), bitmapH = Math.max(1, Math.round(cssH * dpr));
     const stepX = cssW / bitmapW, stepY = cssH / bitmapH;
     const margin = 2;
-    const makeLayer = (paint, inkMargin, solid = false) => {
+    const makeLayer = (paint, inkMargin, solid = false, measureOnly = false) => {
       let left = anchorX - layout.x - margin, top = anchorY - layout.y - margin;
       let right = left + layout.padW + margin * 2, bottom = top + layout.padH + margin * 2;
       // 按墨迹范围保留描边、阴影和采样余量，减少绘制纯透明区域。
@@ -1471,6 +1491,7 @@
       const w = Math.min(bitmapW, Math.ceil(right / stepX)) - x;
       const h = Math.min(bitmapH, Math.ceil(bottom / stepY)) - y;
       const crop = !recording && w > 0 && h > 0 && (w < bitmapW || h < bitmapH) ? { x, y, w, h } : null;
+      if (measureOnly) return (crop?.w ?? bitmapW) * (crop?.h ?? bitmapH) * 4;
       const sprite = makeGlyphLayer(cssW, cssH, dpr, paint, crop);
       if (!sprite) return null;
       return crop ? {
@@ -1486,6 +1507,14 @@
     };
 
     const layers = cached || {};
+    const outerMargin = Math.max(5, layout.size * 0.34) / 2 + layout.size * 2.1 / dpr;
+    const innerMargin = Math.max(3, layout.size * 0.2) / 2 + layout.size * 0.6 / dpr;
+    const solidMargin = Math.max(2, layout.size * 0.14) / 2;
+    let bytes = Object.values(layers).reduce((sum, layer) => sum + (layer ? layer.sprite.width * layer.sprite.height * 4 : 0), 0);
+    if (wantGlow && !layers.glowOuter) bytes += makeLayer(null, outerMargin, false, true);
+    if (wantGlow && !layers.glowInner) bytes += makeLayer(null, innerMargin, false, true);
+    if (wantSolid && !layers.solid) bytes += makeLayer(null, solidMargin, true, true);
+    if (bytes > glyphLayers.byteLimit) return null;
     if (wantGlow) {
       // 阴影模糊按设备像素计，裁切为两种模糊半径各自保留余量。
       layers.glowOuter ||= makeLayer((target) => {
@@ -1495,7 +1524,7 @@
         target.lineWidth = Math.max(5, layout.size * 0.34);
         target.strokeStyle = `rgb(${rgb})`;
         target.strokeText(text, anchorX, anchorY);
-      }, Math.max(5, layout.size * 0.34) / 2 + layout.size * 2.1 / dpr);
+      }, outerMargin);
       layers.glowInner ||= makeLayer((target) => {
         base(target);
         target.shadowColor = `rgb(${rgb})`;
@@ -1503,7 +1532,7 @@
         target.lineWidth = Math.max(3, layout.size * 0.2);
         target.strokeStyle = `rgb(${rgb})`;
         target.strokeText(text, anchorX, anchorY);
-      }, Math.max(3, layout.size * 0.2) / 2 + layout.size * 0.6 / dpr);
+      }, innerMargin);
     }
     if (wantSolid) {
       layers.solid ||= makeLayer((target) => {
@@ -1513,13 +1542,10 @@
         target.fillStyle = palette.fill;
         target.strokeText(text, anchorX, anchorY);
         target.fillText(text, anchorX, anchorY);
-      }, Math.max(2, layout.size * 0.14) / 2, true);
+      }, solidMargin, true);
     }
-    if ((wantGlow && (!layers.glowOuter || !layers.glowInner)) || (wantSolid && !layers.solid)) return null;
-    if (!cached && glyphLayers.size >= GLYPH_CACHE_LIMIT) {
-      glyphLayers.delete(glyphLayers.keys().next().value);
-    }
-    glyphLayers.set(key, layers);
+    if (!glyphLayers.set(key, layers)
+      || (wantGlow && (!layers.glowOuter || !layers.glowInner)) || (wantSolid && !layers.solid)) return null;
     return layers;
   }
 
@@ -1529,15 +1555,12 @@
 
   // 同押「加粗面板框」在默认设置下每帧都重画圆角路径和 shadowBlur。
   // 按格子尺寸、颜色、DPR 和阴影强度缓存亮边贴图；呼吸时只改整体透明度。
-  const chordFrameLayers = new Map();
-  const CHORD_FRAME_CACHE_LIMIT = 64;
   const CHORD_FRAME_CACHE_BYTES = 16 * 1024 * 1024;
-  let chordFrameBytes = 0;
+  const chordFrameLayers = new window.JubeatRuntime.CanvasCache(64, CHORD_FRAME_CACHE_BYTES, layer => [layer.sprite]);
   let chordFrameDpr = 0;
 
   function clearChordFrameCache() {
     chordFrameLayers.clear();
-    chordFrameBytes = 0;
   }
 
   function chordFrameLayer(rect, rgb, ga) {
@@ -1561,11 +1584,7 @@
       ? `${rgb}|${w.toFixed(2)}|${h.toFixed(2)}|${inset.toFixed(2)}|${lw.toFixed(2)}|${fi.toFixed(2)}|${radius.toFixed(2)}|${shadowGa}|${dpr}`
       : `${rgb}|${w}|${h}|${shadowGa}`;
     const cached = chordFrameLayers.get(key);
-    if (cached) {
-      chordFrameLayers.delete(key);
-      chordFrameLayers.set(key, cached);
-      return cached;
-    }
+    if (cached) return cached;
 
     // 阴影最大约 2.6×线宽；左右再多留 1px 给抗锯齿。
     const pad = Math.ceil(lw * 2.7 + 1);
@@ -1614,20 +1633,12 @@
       offsetX: crop ? pad - crop.x * stepX : pad,
       offsetY: crop ? pad - crop.y * stepY : pad,
     };
-    while (chordFrameLayers.size >= CHORD_FRAME_CACHE_LIMIT
-      || chordFrameBytes + bytes > CHORD_FRAME_CACHE_BYTES) {
-      const oldest = chordFrameLayers.keys().next().value;
-      chordFrameBytes -= chordFrameLayers.get(oldest).bytes;
-      chordFrameLayers.delete(oldest);
-    }
     chordFrameLayers.set(key, layers);
-    chordFrameBytes += bytes;
     return layers;
   }
 
   // 录制和离屏合成不可用时，单独缓存径向光晕，波纹仍按连续相位绘制。
-  const chordGlowSprites = new Map();
-  const CHORD_GLOW_CACHE_LIMIT = 96;
+  const chordGlowSprites = new window.JubeatRuntime.CanvasCache(96, recording ? Infinity : 4 * 1024 * 1024);
   let chordGlowDpr = 0;
 
   /** 把一段画法烘焙成小贴图；离屏 2D 不可用（老 WebView）时返回 null，调用方直接画。 */
@@ -1644,18 +1655,16 @@
     if (cached) return cached;
     try {
       const size = Math.ceil(haloR * 2 + 2);
+      const pixels = Math.max(1, Math.round(size * dpr));
+      if (pixels * pixels * 4 > chordGlowSprites.byteLimit) return null;
       const sprite = document.createElement("canvas");
-      sprite.width = sprite.height = Math.max(1, Math.round(size * dpr));
+      sprite.width = sprite.height = pixels;
       const target = sprite.getContext("2d");
       if (!target || typeof target.createRadialGradient !== "function") return null;
       target.setTransform(dpr, 0, 0, dpr, 0, 0);
       paintHalo(target, size / 2, size / 2, glowSize, glowStep / 16, haloR, rgb);
       sprite._cssSize = size;
-      if (chordGlowSprites.size >= CHORD_GLOW_CACHE_LIMIT) {
-        chordGlowSprites.delete(chordGlowSprites.keys().next().value);
-      }
-      chordGlowSprites.set(key, sprite);
-      return sprite;
+      return chordGlowSprites.set(key, sprite) ? sprite : null;
     } catch (_) {
       return null;
     }
@@ -1683,13 +1692,11 @@
   // 96 档覆盖 560ms 的呼吸周期。每档取中点，避免波纹重生提前跨过半周期边界。
   const CHORD_AURA_PHASES = 96;
   const CHORD_AURA_BYTE_LIMIT = 6 * 1024 * 1024;
-  const chordAuraSprites = new Map();
-  let chordAuraBytes = 0;
+  const chordAuraSprites = new window.JubeatRuntime.CanvasCache(512, CHORD_AURA_BYTE_LIMIT, layer => [layer.sprite]);
   let chordAuraAlpha = 0;
 
   function clearChordAuraCache() {
     chordAuraSprites.clear();
-    chordAuraBytes = 0;
   }
 
   function chordAuraSprite(rgb, layout, phase, glowStep, alpha) {
@@ -1727,14 +1734,8 @@
       paintRing(target, center, center, size * (0.46 + 0.38 * first));
       target.globalAlpha = alpha * 0.85 * Math.pow(1 - second, 1.5);
       paintRing(target, center, center, size * (0.46 + 0.38 * second));
-      while (chordAuraBytes + bytes > CHORD_AURA_BYTE_LIMIT) {
-        const [oldest, layer] = chordAuraSprites.entries().next().value;
-        chordAuraBytes -= layer.bytes;
-        chordAuraSprites.delete(oldest);
-      }
       const layer = { sprite, span, bytes };
       chordAuraSprites.set(key, layer);
-      chordAuraBytes += bytes;
       return layer;
     } catch (_) {
       return null;
@@ -2092,10 +2093,10 @@
       drawMarkerOverlays(chartT);
       return;
     }
-    const maFrames = Math.max(1, Number(design.ma) || 0);
+    const timing = window.JubeatRuntime.markerTiming(design, markerCfg);
+    const maFrames = Math.max(1, Math.min(Number(design.ma) || 0, timing.hitFrame + 1));
     const hFrames = Math.max(1, Number(design.h && design.h[tier]) || 0);
 
-    const timing = window.JubeatRuntime.markerTiming(design, markerCfg);
     const early = timing.earlyMs, late = timing.lateMs;
     const hPer = timing.burstMs ? timing.burstMs / hFrames : timing.hFrameMs;
     // Delta is in chart seconds; dividing by rate gives normal real-time animation.
@@ -2273,15 +2274,27 @@
 
 
 
+  function clearMarkerChart() {
+    // Disabled overlays never rebuild their caches. Explicitly release their
+    // chart references on selection changes, while keeping reusable sprites.
+    holdSource=null;holdNotes=[];holdEndBlocks=[];
+    numberCacheNotes=null;numberCache=null;
+    rhythmNotes=noteRhythmColors=firstCueNotes=null;firstCueBatch=[];
+    numbers.length=frames.length=0;numberCount=frameCount=0;
+    for(const bucket of overlayBuckets){bucket.rect=null;bucket.holds.length=bucket.orders.length=0;}
+    activeOverlayBuckets.length=0;
+  }
+
   A.services.register('markerResources',{dispose(){
-    selectToken++;for(const img of markerCfg.images.values()){img._abort?.abort();img._source?.close?.();for(const frame of img._frames?.values() || [])frame.close?.();}
+    selectToken++;pendingDesign=null;
+    for(const [url,img] of markerCfg.images)releaseFrame(url,img);
     markerCfg.images.clear();atlasViews.clear();atlasFrames.clear();atlasSheets.clear();lastDrawn.clear();
     markerClips.clear();
     holdRoutes.fill(undefined);holdRouteRects=null;
-    holdSource=null;holdNotes=[];holdEndBlocks=[];
-    numberCacheNotes=null;numberCache=null;
+    clearMarkerChart();
     chordGlowSprites.clear();clearChordAuraCache();glyphLayers.clear();clearChordFrameCache();
     vSprites.clear();beamGradients.clear();
+    if(opacityCanvas)opacityCanvas.width=opacityCanvas.height=0;
   }});
   // —— 跨层可变状态 ——
   // 这几个必须是活绑定：别的层读到的是「此刻的值」，不是加载那一刻的快照。
@@ -2305,6 +2318,7 @@
     ctx,
     markerPrimitives: {frameImage,frameUrl,ready,drawFrameImage,drawComboOverlay,drawHoldArrow,holdCells,drawOrderNumber,drawHoldCountdowns,holdCountdownText,holdCountdownLayout,preloadUrls},
     loadMarkers,
+    clearMarkerChart,
     markerPreviewSources(design) {
       const sources = [];
       const tier = tierOf(design, 4);

@@ -253,7 +253,7 @@ test('same-size canvas refresh preserves the bitmap and only resizes when necess
   };
   const window = {
     JubeatApp: A,
-    JubeatRuntime: { Semaphore: class {} },
+    JubeatRuntime: { ...Runtime, Semaphore: class {} },
   };
   const animationFrames = [];
   vm.runInNewContext(source, {

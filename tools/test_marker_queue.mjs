@@ -36,6 +36,68 @@ test('rapid Marker changes discard skipped queue entries and can reload the same
 
 const turn = () => new Promise(setImmediate);
 
+test('abandoned in-flight Marker requests release download slots while the visible design stays ready', async () => {
+  const pending = new Map(), requested = [], aborted = [], timers = new Map(); let timerId = 0;
+  const setTimer = (fn, ms) => { timers.set(++timerId, {fn, ms}); return timerId; };
+  const designs = ['visible', 'slow', 'latest'].map(id => ({id, dir:id, prefix:id, ma:8, h:{}}));
+  const A = {QUERY:new URLSearchParams(),Core,services:{register(){}},els:{markerSelect:{}},state:{},
+    markerCfg:{designs,design:null,images:new Map()},PATHS:{markersBase:'markers/'},
+    encPath:String,STORAGE:{marker:'marker'},store(){},requestPaint(){}};
+  const window = {JubeatApp:A,JubeatRuntime:{...Runtime,
+    readBytes:async()=>new ArrayBuffer(24),pngSize:()=>({width:2,height:2})},setTimeout:setTimer,
+    createImageBitmap:async()=>({width:2,height:2,close(){}})};
+  vm.runInNewContext(source,{window,EventTarget,Event,AbortController,Blob,
+    setTimeout:setTimer,clearTimeout:id=>timers.delete(id),
+    fetch:(url,{signal})=>{
+      requested.push(url);
+      if(!url.startsWith('markers/slow/'))return Promise.resolve({ok:true});
+      return new Promise((resolve,reject)=>{
+        pending.set(url,resolve);
+        signal.addEventListener('abort',()=>{aborted.push(url);reject(signal.reason);},{once:true});
+      });
+    }});
+  A.selectMarker('visible');await turn();
+  const visibleFrames=[...A.markerCfg.images.values()];
+  A.selectMarker('slow');await turn();
+  assert.equal(pending.size,6,'all download slots are occupied by the slow selection');
+  assert.equal(A.markerCfg.design.id,'visible');
+  A.selectMarker('latest');await turn();
+  assert.equal(aborted.length,6);
+  assert.equal(A.markerCfg.design.id,'latest','new downloads must proceed without the 20s timeout');
+  assert.equal(requested.filter(url=>url.startsWith('markers/slow/')).length,6,'queued abandoned frames never start');
+  for(const frame of visibleFrames)assert(A.markerPrimitives.ready(frame));
+  assert.equal([...A.markerCfg.images.keys()].some(url=>url.startsWith('markers/slow/')),false);
+  assert.equal([...timers.values()].some(timer=>[400,1200,3000,12000,45000].includes(timer.ms)),false,
+    'cancelled gates and requests must not leave retry/deadline timers');
+  A.selectMarker('slow');await turn();
+  for(const resolve of pending.values())resolve({ok:true});
+  await turn();
+  for(const resolve of pending.values())resolve({ok:true});
+  await turn();
+  assert.equal(A.markerCfg.design.id,'slow','cancelled selections can be retried');
+});
+
+test('raw Marker preloading stops at the hit frame and preserves the full judgement channel', async () => {
+  for(const [id, ma, timing, expectedMA] of [
+    ['official',24,null,16],
+    ['tm1001',94,{approach_ms:516.6615,ma_hit_frame:30,burst_ms:533.328},31],
+  ]) {
+    const requested=[];
+    const design={id,dir:id,prefix:id,ma,timing,h:{4:16}};
+    const A={QUERY:new URLSearchParams(),Core,services:{register(){}},els:{markerSelect:{}},state:{},
+      markerCfg:{designs:[design],design:null,images:new Map()},PATHS:{markersBase:'markers/'},
+      encPath:String,STORAGE:{marker:'marker'},store(){},requestPaint(){}};
+    vm.runInNewContext(source,{window:{JubeatApp:A,JubeatRuntime:{...Runtime,
+      readBytes:async()=>new ArrayBuffer(24),pngSize:()=>({width:2,height:2})},setTimeout:()=>0,
+      createImageBitmap:async()=>({width:2,height:2,close(){}})},EventTarget,Event,AbortController,Blob,
+      setTimeout:()=>0,clearTimeout(){},fetch:async url=>{requested.push(url);return {ok:true};}});
+    A.selectMarker(id);await turn();
+    assert.equal(requested.filter(url=>url.includes('_MA')).length,expectedMA);
+    assert.equal(requested.filter(url=>url.includes('_H4')).length,16);
+    assert.equal(A.markerCfg.design,design);
+  }
+});
+
 test('inactive designs stay within the decoded budget without evicting the current design', async () => {
   const mip = 1024 * 1024;
   const requested = [];

@@ -569,8 +569,6 @@
       if(!wantsPCM()||buf.length*buf.numberOfChannels*4>budget){if(current())loadElementSource(url);return true;}
       if (!current()) return;
       A.metrics = A.metrics || {}; A.metrics.audioReadyMs = performance.now() - started;
-      A.metrics.audioPCMBytes = buf.length * buf.numberOfChannels * 4;
-      backend.buf = buf;
       A.visitors?.event('audio_ready',{bucketMs:A.metrics.audioReadyMs});
       // 解码是异步的：如果这会儿已经开播（走的是 <audio>），就别中途换后端，
       // 否则时钟会在半路换源。下一首（或重新加载）自然就用上 buffer 了。
@@ -578,6 +576,10 @@
         console.info("[audio] 解码完成，但正在播放，保持 <audio> 直到下次加载");
         return;
       }
+      // Native playback above will never consume this PCM. Only retain it
+      // when committing the decoded backend, otherwise let it be collected.
+      A.metrics.audioPCMBytes = buf.length * buf.numberOfChannels * 4;
+      backend.buf = buf;
       backend.mode = selectedRate() === 1 ? "webaudio" : "element";
       if (backend.mode === "element") loadElementSource(url);
       console.info(`[audio] 解码完成 ${buf.duration.toFixed(1)}s，使用 ${backend.mode} 播放`);

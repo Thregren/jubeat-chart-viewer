@@ -814,6 +814,7 @@
     }
     setPlaying(false);   // 播放按钮的图标 / aria-label 由它一起同步
     state.notes = [];
+    A.clearMarkerChart?.();
     state.chart = null;
     state.chartMeta = null;
     state.bpmEvents = [];

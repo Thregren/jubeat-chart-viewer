@@ -249,7 +249,11 @@
     const custom=design?.timing;
     if(custom) return {earlyMs:-custom.approach_ms, lateMs:custom.burst_ms,
       maFrameMs:custom.approach_ms/(custom.ma_hit_frame+.5), burstMs:custom.burst_ms,
-      hitFrame:custom.ma_hit_frame};
+      hitFrame:custom.ma_hit_frame,
+      // Dessert Station: approximate the closing motion in BV1e1sG64EZt
+      // (9.90–10.43s, 30fps). These are source-frame positions, not image widths.
+      // The panels advance quickly initially, then spend longer near closure.
+      approachCurve: design.id === 'tm1001' ? [0, 12, 19, 22, 24, 25, 26, 28, 30] : null};
     const unit=Number(config.unitMs)>0?Number(config.unitMs):3.3333;
     const per=Number(config.unitsPerFrame)>0?Number(config.unitsPerFrame):10;
     const early=Number.isFinite(config.window?.early)?config.window.early:-155;
@@ -257,5 +261,12 @@
     return {earlyMs:early*unit, lateMs:late*unit, maFrameMs:per*unit,
       hFrameMs:per*unit, hitFrame:Math.floor(-early/per)};
   }
-  return { ByteBudget, pngSize, validateMarkers, markerRate, markerTiming, RequestScope, AudioSession, readBytes, readJSON, validateLibrary, validateChart, safePath, Semaphore };
+  function markerApproachFrame(timing, elapsedMs) {
+    const curve = timing.approachCurve;
+    if (!curve) return Math.floor(elapsedMs / timing.maFrameMs);
+    const position = Math.max(0, Math.min(1, elapsedMs / -timing.earlyMs)) * (curve.length - 1);
+    const index = Math.min(curve.length - 2, Math.floor(position));
+    return Math.min(timing.hitFrame, Math.round(curve[index] + (curve[index + 1] - curve[index]) * (position - index)));
+  }
+  return { ByteBudget, pngSize, validateMarkers, markerRate, markerTiming, markerApproachFrame, RequestScope, AudioSession, readBytes, readJSON, validateLibrary, validateChart, safePath, Semaphore };
 });

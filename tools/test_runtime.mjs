@@ -63,3 +63,18 @@ test('dessert design has an independent bounded timeline without changing arcade
   assert.throws(()=>R.validateMarkers({designs:[{...design,timing}]}));
  assert.deepEqual(R.markerTiming({ma:24,h:{4:16}},defaults),ordinary);
 });
+
+// Sampled source-frame landmarks from the reference clip; preserve hit timing.
+test('dessert approach advances quickly then slows, without changing other markers', () => {
+ const design={id:'tm1001',ma:94,timing:{approach_ms:516.6615,ma_hit_frame:30,burst_ms:533.328}};
+ const timing=R.markerTiming(design);
+ const frame=p=>R.markerApproachFrame(timing,p*-timing.earlyMs);
+ assert.deepEqual([0,.125,.25,.5,.75,1].map(frame),[0,12,19,24,26,30]);
+ let previous=0;
+ for(let i=0;i<=1000;i++){const current=frame(i/1000);assert.ok(current>=previous && current<=30);previous=current;}
+ assert.equal(frame(.999999),30);
+ const ordinary=R.markerTiming({ma:24,h:{4:16}});
+ for(let ms=0;ms<516;ms++) assert.equal(R.markerApproachFrame(ordinary,ms),Math.floor(ms/ordinary.maFrameMs));
+ const other=R.markerTiming({...design,id:'other'});
+ assert.equal(R.markerApproachFrame(other,100),Math.floor(100/other.maFrameMs));
+});

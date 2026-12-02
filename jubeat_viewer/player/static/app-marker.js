@@ -2097,7 +2097,6 @@
 
     const timing = window.JubeatRuntime.markerTiming(design, markerCfg);
     const early = timing.earlyMs, late = timing.lateMs;
-    const maPer = timing.maFrameMs;
     const hPer = timing.burstMs ? timing.burstMs / hFrames : timing.hFrameMs;
     // Delta is in chart seconds; dividing by rate gives normal real-time animation.
     const animationRate = (window.JubeatRuntime?.markerRate?.((A.effectivePlaybackRate?.() ?? Number(els.rate?.value)), !!els.markerNormalSpeed?.checked) || 1);
@@ -2158,7 +2157,7 @@
       if (u < 0) {
         channel = "MA";
         total = maFrames;
-        frame = Math.min(maFrames - 1, Math.floor((u - early) / maPer));
+        frame = Math.min(maFrames - 1, window.JubeatRuntime.markerApproachFrame(timing, u - early));
         if (frame < 0) continue;
       } else {
         channel = burstChannel;

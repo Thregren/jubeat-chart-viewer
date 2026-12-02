@@ -66,7 +66,10 @@ try {
     assert(await page.locator('#songList').isVisible());
     await page.evaluate(() => JubeatApp.setPopularSongs([{song:JubeatApp.state.songs[0].id}]));
     const toolbar = await page.locator('#libraryFilters').evaluate(el => ({height:el.getBoundingClientRect().height, width:el.clientWidth, scroll:el.scrollWidth}));
-    assert(toolbar.height <= 34, 'Controls including popular songs stay in one compact row');
+    const searchHeight = await page.locator('#search').evaluate(el => el.getBoundingClientRect().height);
+    const controlHeights = await page.locator('#btnVersionLibrary, #filterSummary, #sortSummary, #btnPopular').evaluateAll(items => items.map(el => el.getBoundingClientRect().height));
+    assert(controlHeights.every(height => height === searchHeight), 'Toolbar controls match search field height');
+    assert(toolbar.height <= searchHeight + 5, 'Toolbar stays in one row');
     assert(toolbar.scroll <= toolbar.width, 'Controls do not overflow the sidebar');
     const savedDirection = await page.locator('#sortDirection').inputValue();
     await page.locator('#btnPopular').click();

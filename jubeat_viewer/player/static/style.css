@@ -2060,9 +2060,9 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-filter-panel, .library-sort-panel { position:absolute; left:12px; right:12px; top:40px; z-index:20; padding:14px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border:1px solid var(--line); border-radius:12px; background:var(--cabinet); box-shadow:0 12px 28px #0006; }
 .library-tools label { display:grid; gap:6px; color:var(--muted); font-size:12px; min-width:0; }
 .library-tools select { width:100%; min-width:0; height:36px; font-size:12px; }
-.library-tools .version-filter-control { position:relative; flex:1 1 88px; max-width:112px; min-width:40px; height:28px; }
+.library-tools .version-filter-control { position:relative; flex:1 1 88px; max-width:112px; min-width:40px; height:40px; }
 .library-tools .version-filter-control > select { display:none; }
-.library-tools .version-filter-control > button { top:0; height:28px; padding:0 6px; }
+.library-tools .version-filter-control > button { top:0; height:40px; padding:0 6px; }
 .library-filter-panel > button { grid-column:1/-1; justify-self:end; font-size:12px; }
 .library-sort-panel p { grid-column:1/-1; margin:0; font-size:11px; color:var(--muted); line-height:1.6; }
 .library-filter-chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; flex:0 0 auto; }
@@ -2104,8 +2104,8 @@ body:not(.private-play-active) .stage .pad .idx {
 
 /* Keep selected conditions inside the floating panel: the library keeps one control row. */
 .library-tools { gap:6px; padding-bottom:5px; }
-.library-popover > summary { padding:5px 9px; line-height:16px; white-space:nowrap; }
-.library-filter-panel, .library-sort-panel { top:32px; padding:10px; gap:8px; }
+.library-popover > summary { display:flex; align-items:center; height:40px; padding:0 9px; line-height:16px; white-space:nowrap; }
+.library-filter-panel, .library-sort-panel { top:44px; padding:10px; gap:8px; }
 .library-filter-panel { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .library-filter-panel .library-choice-toggle { padding-inline:5px; white-space:nowrap; }
 .library-filter-panel .library-filter-chips { grid-column:1/-1; padding:0; gap:4px; }
@@ -2115,7 +2115,7 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-choice-picker { top:100%; left:0; right:auto; width:100%; z-index:30; max-height:min(340px,45dvh); box-sizing:border-box; }
 .library-choice-picker[hidden] { display:none; }
 
-.library-tools > .hot-songs-toggle { flex-shrink:0; height:28px; min-height:28px; padding:4px; white-space:nowrap; }
+.library-tools > .hot-songs-toggle { flex-shrink:0; height:40px; min-height:40px; padding:4px; white-space:nowrap; }
 
 #sortDirection { display:none; }
 .sort-direction-toggle { flex:0 0 26px; height:28px; padding:0; border:1px solid var(--line); border-radius:8px; background:var(--cabinet); color:var(--ink); font-size:16px; cursor:pointer; }
@@ -2134,11 +2134,23 @@ body:not(.private-play-active) .stage .pad .idx {
 
 .library-tools.version-picker-active > .version-filter-control,
 .library-tools.version-picker-active > #btnPopular { display:none; }
-.library-tools > #returnLibrary { height:28px; min-height:28px; padding:5px 9px; border:1px solid var(--line); border-radius:8px; background:var(--cabinet); color:var(--muted); font:12px/16px var(--font); white-space:nowrap; }
+.library-tools > #returnLibrary { height:40px; min-height:40px; padding:0 9px; border:1px solid var(--line); border-radius:8px; background:var(--cabinet); color:var(--muted); font:12px/16px var(--font); white-space:nowrap; }
 .library-tools > #returnLibrary:hover { background:var(--cabinet-2); color:var(--ink); }
 
 .library-tools.popular-active > .version-filter-control,
 .library-tools.popular-active > .library-popover { display:none; }
-.library-tools.popular-active > #btnPopular { height:28px; padding:5px 9px; font:12px/16px var(--font); }
+.library-tools.popular-active > #btnPopular { height:40px; padding:0 9px; font:12px/16px var(--font); }
 
 .library-tools.marker-picker-active > :not(#listCount) { display:none; }
+
+/* Balance the header around one shared 40px control line. */
+.brand { display:grid; grid-template-columns:40px minmax(0,1fr) 40px; gap:8px; align-items:center; }
+.brand-identity { display:flex; align-items:center; gap:8px; min-width:0; min-height:40px; }
+.brand-identity .brand-mark { width:32px; height:32px; flex:0 0 32px; }
+.brand-identity h1 { gap:4px; letter-spacing:.06em; }
+.brand > .sidebar-toggle { width:40px; min-width:40px; height:40px; padding:0; border-radius:8px; font-size:22px; line-height:1; }
+.brand-about > summary { width:40px; min-height:40px; height:40px; padding:0; }
+@media (max-width:380px) {
+  .brand-identity h1 { font-size:9px; letter-spacing:.04em; }
+  .brand-identity .brand-ver { padding-inline:3px; }
+}

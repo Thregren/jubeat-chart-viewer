@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify and compress active jubeat version indexes
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/jubeat-br/indexes.py /srv/jubeat /var/cache/jubeat-br
+CacheDirectory=jubeat-br
+CacheDirectoryMode=0755
+UMask=0022
+Nice=10
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+PrivateNetwork=true
+CapabilityBoundingSet=

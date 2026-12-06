@@ -1,0 +1,4 @@
+[Path]
+PathChanged=/srv/jubeat/data/library.json
+[Install]
+WantedBy=multi-user.target

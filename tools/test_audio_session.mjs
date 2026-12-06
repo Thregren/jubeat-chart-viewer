@@ -37,7 +37,7 @@ function player({protocol="",nativeFallback=false,query="",userAgent="",fetchAud
  const Runtime={...R,AudioSession:class extends R.AudioSession{constructor(){super(time);sessions.push(this)}}};
  const document={hidden:false};
  const window={JubeatApp:A,JubeatServices:{...Services,audioHeader:()=>({duration:60,sampleRate:48000,channels:2})},JubeatRuntime:Runtime,addEventListener(){},AudioContext:class{constructor(){Object.assign(this,ctx,{state:'running',currentTime:0});}}};
- vm.runInNewContext(source,{window,navigator:{userAgent},URL,Blob,URLSearchParams,location:{search:'',protocol},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
+ vm.runInNewContext(source,{window,navigator:{userAgent},URL,Blob,AbortController,URLSearchParams,location:{search:'',protocol},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
   fetches++;
   return fetchAudio ? fetchAudio() : new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'audio/ogg'}});
  }});
@@ -568,4 +568,55 @@ test('HTTPS Ogg can explicitly use the decoded backend', async () => {
   h.audio.canPlayType = () => 'probably';
   await h.A.prepareBuffer('song.ogg');
   assert.equal(h.fetches(), 1);
+});
+
+test('iPhone HTTPS Ogg scrubs restart a decoded source at the chart position', async () => {
+ const h = player({userAgent:'iPhone', protocol:'https:', query:'media=0'});
+ h.audio.canPlayType = () => 'probably';
+ await h.A.prepareBuffer('music.ogg');
+ assert.equal(h.A.backend.mode, 'webaudio');
+ for (const position of [42.25, 12.5, 35]) {
+  h.A.pause();
+  h.A.seekTo(position);
+  h.A.resumeAfterSeek();
+  await turn();
+  assert.equal(h.plays.at(-1).off, position);
+  assert.equal(h.A.currentMediaTime(), position);
+ }
+});
+
+test('iPhone rejects malformed catalog AAC before PCM decode', async () => {
+ const h = player({userAgent:'iPhone', protocol:'https:', query:'media=0'});
+ h.A.state.song.assets = {audio:'music.m4a'};
+ await h.A.prepareBuffer('music.m4a');
+ assert.equal(h.A.backend.mode, 'element');
+ assert.equal(h.A.backend.buf, null);
+});
+
+test('iPhone streams first and adopts the latest scrub after asynchronous decode', async () => {
+ let resolve;
+ const h = player({userAgent:'iPhone', protocol:'https:'});
+ h.ctx.sampleRate = 48000;
+ h.ctx.decodeAudioData = () => new Promise(done => { resolve = done; });
+ h.audio.canPlayType = () => 'probably';
+ h.A.state.song.assets = {audio:'music.ogg'};
+ h.A.bindLoadEvents();
+ await h.A.prepareBuffer('music.ogg');
+ assert.equal(h.fetches(), 0);
+ h.audio.duration = 60;
+ h.audio.readyState = 4;
+ h.audio.emit('loadedmetadata');
+ for (const target of [40, 10]) {
+  h.A.pause();
+  h.A.seekTo(target);
+  h.A.resumeAfterSeek();
+  await turn();
+ }
+ assert.equal(h.fetches(), 1);
+ h.audio.currentTime = 10.5;
+ resolve({length:48000, numberOfChannels:2, duration:60});
+ await turn();
+ assert.equal(h.A.backend.mode, 'webaudio');
+ assert.equal(h.plays.at(-1).off, 10.5);
+ assert.equal(h.audio.paused, true);
 });

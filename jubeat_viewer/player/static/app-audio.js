@@ -499,7 +499,14 @@
     // 与「听到的音乐」之间的相位差，且切速 / 跳转后不会自愈。
     const now = raw;
     const rate = A.effectivePlaybackRate?.() || Number(els.rate.value) || 1;
-    const horizon = now + sfxSched.horizon * rate;
+    // Native music exposes a presentation clock. Hit sounds run on a
+    // separate WebAudio graph, so enqueue them ahead of its output delay.
+    // Decoded music shares the graph and must not be compensated twice.
+    const native = A.backend?.mode === "element";
+    if (native && (els.audio?.seeking || els.audio?.readyState < 3)) return;
+    const latency = Number(audioCtx.outputLatency) || Number(audioCtx.baseLatency);
+    const lead = native && Number.isFinite(latency) ? Math.max(0, Math.min(0.2, latency)) : 0;
+    const horizon = now + (sfxSched.horizon + lead) * rate;
     // 同押（同一时刻一起按的一批 note）只发一发：
     // 以前是按 note 发，4 押就叠 4 下，音量直接顶穿。判定阈值和 core.numberNotes()
     // 分「同一批」用的 1e-4 秒保持一致 —— 数字 / 光晕算作一批的，打点音也只响一下。
@@ -511,7 +518,7 @@
       lastT = note.t;
       const next = state.notes[sfxSched.idx];
       const chord = note.groupSize > 1 || !!(next && Math.abs(next.t - note.t) < 1e-4);
-      const when = Math.max(audioCtx.currentTime, audioCtx.currentTime + (note.t - now) / rate);
+      const when = Math.max(audioCtx.currentTime, audioCtx.currentTime + (note.t - now) / rate - lead);
       playHitSound(note, when, bus, chord);
     }
   }

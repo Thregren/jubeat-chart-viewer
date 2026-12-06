@@ -198,28 +198,10 @@
   }
 
   // 音源没就绪的时候，物量条只把「里面的柱子和播放头」收起来，外框留着：
-  // 换歌那一刻物量条画的已经是新谱面了，可音源还在下、还播不了，柱子摆在那儿容易误判；
-  // 但整个框一起 display:none 会让下面的高度来回跳，所以改成框不动、只换内容。
-  // 加一点点延迟再切，免得命中缓存秒开时闪一下。
-  const DENSITY_PLACEHOLDER_DELAY = 160;
-  let densityTimer = 0;
-
+  // The chart can be inspected while the independent audio request buffers.
   function setDensityReady(ready) {
-    if (!ready) {
-      if (density.placeholder || densityTimer) return;
-      densityTimer = setTimeout(() => {
-        densityTimer = 0;
-        if (!loadBusy()) return;          // 这期间已经加载好了，不用切
-        density.placeholder = true;
-        density.baseReady = false;
-        drawDensity(currentMediaTime());
-      }, DENSITY_PLACEHOLDER_DELAY);
-      return;
-    }
-    clearTimeout(densityTimer);
-    densityTimer = 0;
-    if (!density.placeholder) return;
-    density.placeholder = false;
+    if (density.placeholder === !ready) return;
+    density.placeholder = !ready;
     density.baseReady = false;
     drawDensity(currentMediaTime());
   }
@@ -234,7 +216,7 @@
   function updateLoadMeter() {
     clearFetchProgressTimer();
     const busy = loadBusy();
-    setDensityReady(!busy);
+    setDensityReady(Boolean(state.chart && state._parsed));
     if (busy) {
       clearTimeout(audioLoad.hideTimer);
       audioLoad.hideTimer = 0;
@@ -284,6 +266,7 @@
     transport.releaseObject();
   }
   function cancelAudioLoad() {
+    clearSeekStream();
     clearFetchProgressTimer();
     transport.cancel();
   }
@@ -417,6 +400,7 @@
         resetMediaClock();
         if (!state.scrubbing) rebuildVisualState(renderMediaTime());
         sfxReset();
+        adoptSeekBuffer();
       }
       refresh();
     });
@@ -452,6 +436,71 @@
   // Ogg metadata may require a range request at EOF. The first canplay
   // can cover only one page while the browser reconnects for the next.
   let streamStartup = null;
+  let seekStream = null;
+  function clearSeekStream() {
+    seekStream?.controller?.abort();
+    seekStream = null;
+  }
+
+  // Stream immediately. On the first scrub, prepare one bounded PCM copy.
+  // Adopt the latest live playhead, never the target of an obsolete gesture.
+  function adoptSeekBuffer() {
+    const job = seekStream, el = els.audio;
+    if (!job?.buffer || backend.mode !== "element" || backend.url !== job.url ||
+        selectedRate() !== 1 || state.scrubbing || !state.playing || el.paused ||
+        el.seeking || el.readyState < 3 || pendingElementPlay || pendingPlaybackResume ||
+        A.audioCtx?.state !== "running" || A.mode?.ownsFrame || A.mode?.preferNativeAudio) return;
+    backend.buf = job.buffer;
+    // A running context starts synchronously. Leave native playback alone
+    // if source creation fails; never silence it before the new source starts.
+    startBufferAt(el.currentTime).catch(() => {});
+    if (!backend.src) { backend.buf = null; return; }
+    backend.mode = "webaudio";
+    A.metrics.audioPCMBytes = backend.buf.length * backend.buf.numberOfChannels * 4;
+    clearSeekStream();
+    el.pause();
+    audioLoad.buffering = false;
+    resetMediaClock();
+    rebuildVisualState(renderMediaTime());
+    sfxReset();
+    updateLoadMeter();
+  }
+
+  async function prepareSeekBuffer() {
+    const job = seekStream, info = state.song?.audioInfo;
+    if (!job || job.controller || backend.mode !== "element" || backend.url !== job.url ||
+        !info || !state.song?.assets?.audio || info.channels !== 2 || selectedRate() !== 1 ||
+        A.mode?.ownsFrame || A.mode?.preferNativeAudio || audioSession.decodeBlocked) return;
+    const service = window.JubeatServices;
+    const budget = service.pcmBudget(nav?.deviceMemory);
+    if (service.pcmBytes({...info, sampleRate: Math.max(48000, info.sampleRate)}) > budget) return;
+    const controller = new AbortController();
+    job.controller = controller;
+    const signal = controller.signal;
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const ctx = A.audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state !== "running") ctx.resume().catch(() => {});
+      const res = await fetch(job.url, {cache: "force-cache", signal});
+      if (!res.ok) return;
+      const bytes = await window.JubeatRuntime.readBytes(res, 8 * 1024 * 1024);
+      const header = job.m4a ? catalogAACHeader(bytes, info) : service.audioHeader(bytes);
+      if (!Number.isFinite(header.duration) || service.pcmBytes({
+        duration: Math.max(info.duration, header.duration),
+        sampleRate: Math.max(ctx.sampleRate, info.sampleRate), channels: header.channels || 8
+      }) > budget) return;
+      const buffer = await audioSession.decode(() => signal.aborted ? null : ctx.decodeAudioData(bytes), {signal});
+      if (!buffer || signal.aborted || seekStream !== job || selectedRate() !== 1 ||
+          buffer.length * buffer.numberOfChannels * 4 > budget) return;
+      job.buffer = buffer;
+      adoptSeekBuffer();
+    } catch (_) {
+      // Native playback remains available on network or decoder failure.
+    } finally {
+      clearTimeout(timeout);
+      if (!job.buffer) job.controller = null;
+    }
+  }
   function waitingForStartupBuffer() {
     const gate = streamStartup;
     if (!gate) return false;
@@ -526,8 +575,44 @@
     });
   }
 
+  // Accept only a single, bounded AAC track whose media duration agrees
+  // with the catalog. Unsupported containers stay on native playback.
+  function catalogAACHeader(bytes, info) {
+    const view = new DataView(bytes);
+    function box(parent, type) {
+      let result;
+      for (let i = parent.start; i + 8 <= parent.end;) {
+        const size = view.getUint32(i);
+        if (size < 8 || i + size > parent.end) throw Error("Invalid box");
+        if (String.fromCharCode(...new Uint8Array(bytes, i + 4, 4)) === type) {
+          if (result) throw Error("Duplicate box");
+          result = {start: i + 8, end: i + size};
+        }
+        i += size;
+      }
+      if (!result) throw Error("Missing box");
+      return result;
+    }
+    try {
+      const root = {start: 0, end: view.byteLength};
+      const media = box(box(box(root, "moov"), "trak"), "mdia");
+      const time = box(media, "mdhd");
+      if (time.end - time.start < 24 || view.getUint8(time.start) !== 0) return {};
+      const duration = view.getUint32(time.start + 16) / view.getUint32(time.start + 12);
+      const desc = box(box(box(media, "minf"), "stbl"), "stsd");
+      if (view.getUint32(desc.start + 4) !== 1) return {};
+      const sample = box({start: desc.start + 8, end: desc.end}, "mp4a");
+      if (sample.end - sample.start < 28 || view.getUint16(sample.start + 16) !== 2 ||
+          !Number.isFinite(duration) || Math.abs(duration - info.duration) > 1) return {};
+      return {duration, channels: 2};
+    } catch (_) {
+      return {};
+    }
+  }
+
   /** 把音源解码成 AudioBuffer（换歌时调用；失败就继续用 <audio> 直出） */
   async function prepareBuffer(url, options = {}) {
+    clearSeekStream();
     pausedSource = null;
     const request = audioRequests.start(90000);
     const started = performance.now();
@@ -542,16 +627,24 @@
     resetFetchProgress();
     // audioHeader cannot bound M4A PCM size. Stream it directly instead of
     // downloading the whole file only to hand a Blob to the same media element.
-    const streamM4a = /\.m4a(?:[?#]|$)/i.test(url);
+    const m4a = /\.m4a(?:[?#]|$)/i.test(url);
+    const preciseAAC = QUERY.get("media") === "0";
+    const catalogAAC = preciseAAC && m4a && state.song?.assets?.audio &&
+      state.song.audioInfo?.channels === 2 && state.song.audioInfo.duration > 0 &&
+      state.song.audioInfo.duration <= 240 && selectedRate() === 1 &&
+      !FORCE_MEDIA && options.decode !== false && !A.mode?.preferNativeAudio;
+    const streamM4a = m4a && !catalogAAC;
     // Keep the decoded backend available for local libraries and ?media=0.
     const streamOgg = globalThis.location?.protocol === "https:" &&
       QUERY.get("media") !== "0" && options.decode !== true &&
       /\.ogg(?:[?#]|$)/i.test(url) && !!els.audio.canPlayType?.('audio/ogg; codecs="opus"');
     const stream = streamM4a || streamOgg;
-    if (stream || FORCE_MEDIA || NATIVE_FALLBACK || options.decode === false || A.mode?.preferNativeAudio || selectedRate() !== 1 || audioSession.decodeBlocked) {
+    if (stream || FORCE_MEDIA || (NATIVE_FALLBACK && !catalogAAC) || options.decode === false || A.mode?.preferNativeAudio || selectedRate() !== 1 || audioSession.decodeBlocked) {
       // ?media=1：故意的直出模式，进度交给 <audio> 自己报
       // A cancelled decoder may still be stuck inside the browser. New songs
       // can use native audio immediately instead of queueing another full file.
+      if (stream && !FORCE_MEDIA && options.decode !== false &&
+          (ios || (m4a && state.song?.audioInfo?.sampleRate === 44100))) seekStream = {url, m4a};
       loadElementSource(url, stream);
       audioRequests.finish(request);
       return false;
@@ -592,7 +685,9 @@
       audioLoad.decoding = true;
       updateLoadMeter();
       A.audioCtx = A.audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const header = window.JubeatServices.audioHeader(bytes);
+      const header = catalogAAC && bytes.byteLength <= 8 * 1024 * 1024
+        ? catalogAACHeader(bytes, info)
+        : window.JubeatServices.audioHeader(bytes);
       if(!Number.isFinite(header.duration)){loadElementSource(url);return false;}
       const estimate = window.JubeatServices.pcmBytes({...info, ...header, duration:Math.max(info.duration,header.duration),
         sampleRate: Math.max(info.sampleRate || 48000, A.audioCtx.sampleRate || 48000),
@@ -1083,7 +1178,10 @@
       A.visitors?.event('play_error',{code:'element_play'});
       toast(`无法播放：${err.message}`, true);
     } finally {
-      if (pendingElementPlay === generation) pendingElementPlay = 0;
+      if (pendingElementPlay === generation) {
+        pendingElementPlay = 0;
+        adoptSeekBuffer();
+      }
     }
   }
 
@@ -1118,6 +1216,7 @@
    * 听起来就是「整体错位」。等 seeked / canplay 之后再播放，并重新锚定打点音。
    */
   function resumeAfterSeek(fallbackMs = 800) {
+    if (seekStream) void prepareSeekBuffer();
     cancelSeekCompletion?.(); cancelSeekCompletion=null;
     if (backend.mode === "webaudio") {       // 没有媒体管线，位置已经精确落好，直接续播
       sfxReset();
@@ -1157,6 +1256,7 @@
 
   /** 暂停状态下跳转：等 seek 落地后按最终位置重建一次状态 */
   function settleAfterSeek() {
+    if (seekStream) void prepareSeekBuffer();
     cancelSeekCompletion?.(); cancelSeekCompletion=null;
     const el=els.audio,generation=audioSession.generation,url=backend.url;
     if(backend.mode==='webaudio'||!el.seeking){resetMediaClock();rebuildVisualState(renderMediaTime());sfxReset();return;}

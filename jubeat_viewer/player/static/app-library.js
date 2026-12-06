@@ -667,13 +667,19 @@
     stopForLoad(keepAudio);
     clearAB(null);   // 换歌 / 换难度：上一首的 A–B 打在旧谱面上，直接清掉
     // 换歌的第一段等待：谱面 json + 音源首包。这时候进度条先出来，别让界面看起来是死的。
-    A.audioLoad.pending = true;
-    A.audioLoad.pendingLabel = state.chartCache.has(key) ? "音频加载" : "谱面读取";
+    if (!keepAudio) {
+      A.audioLoad.pending = true;
+      A.audioLoad.pendingLabel = state.chartCache.has(key) ? "音频加载" : "谱面读取";
+    }
     A.updateLoadMeter();
     let chartReady = false;
     try {
       const cachedPayload = catalog.get(key);
-      const payload = cachedPayload || await readChartPayload(song, chart, request.signal);
+      // Start the chart first and overlap its network wait with audio preparation.
+      // stopForLoad clears the parsed chart, so early audio cannot enable Play.
+      const reading = cachedPayload ? null : readChartPayload(song, chart, request.signal);
+      if (!window.__recActive && src && !keepAudio) A.prepareBuffer(src);
+      const payload = cachedPayload || await reading;
       // 加载期间可能已切歌 / 又发起了一次加载：请求不再是当前请求、或 state.song
       // 已变，就丢弃这次结果，避免旧谱面覆盖新选择。
       if (!chartRequests.current(request) || state.song !== song) return;
@@ -711,19 +717,9 @@
 
       state.duration = computeDuration(parsed);
 
-      // audio：WebAudio 路径只需要 fetch 一次；只有它失败时才回落 <audio>。
-      // 录制模式下不加载音源：画面时间由 setFrameTime() 给定，音源只在最后合流时
-      // 由录制脚本从本地 .mcz 里解出来，页面完全不必碰它（也就不存在并发取音源的冲突）。
-      if (window.__recActive || !src) {
-        A.audioLoad.pending = false;
-        A.updateLoadMeter();
-      } else if (A.backend.url !== src) {
-        A.prepareBuffer(src);        // 整首下来解码成 AudioBuffer（失败就自动用 <audio> 直出）
-      } else {
-        // 同一首歌换难度：音源没变，不用重下，进度条按现有的来
-        A.audioLoad.pending = false;
-        A.updateLoadMeter();
-      }
+      // Preserve audio readiness when the chart finishes first.
+      if (window.__recActive || !src) A.audioLoad.pending = false;
+      A.updateLoadMeter();
 
       els.statBpm.textContent = Core.formatBpm(parsed.timeEvents, parsed.baseBpm);
       // 长押头尾各算一颗 note（和实机 / 上面的 nTotal 同一口径）
@@ -767,7 +763,8 @@
     } catch (err) {
       if (chartRequests.active !== request || state.song !== song || request.signal.reason?.name === "AbortError") return;
       console.error(err);
-      A.audioLoad.pending = false;
+      if (!keepAudio) stopForLoad();
+      if (!keepAudio) A.audioLoad.pending = false;
       A.updateLoadMeter();
       const code = err?.name === "TypeError" ? "network" : /^(\d{3})\b/.test(err?.message || "") ? "http" : "invalid_chart";
       A.visitors?.event('chart_error',{code});

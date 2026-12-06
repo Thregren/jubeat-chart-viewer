@@ -1,25 +1,20 @@
 /* jubeat 谱面确认 — 第 8 层 · 交互：控件事件绑定、URL 参数（?t= / ?v= 等）与前端版本自检 */
-//
-// 拆层顺序（见 index.html 末尾的 <script>）：app-base → app-audio → app-marker →
-// app-density → app-library → app-player → app-render → app-wiring → app.js。
-// 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
-// 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
 (() => {
   "use strict";
 
   const A = (window.JubeatApp = window.JubeatApp || {});
 
   // —— 更早那层提供的接口 ——
-  const { QUERY, el, frontVersion, els, state, markerCfg, numCfg, clampNumScale,
+  const { QUERY, frontVersion, els, state, markerCfg, numCfg, clampNumScale,
      clampNumAlpha, clampNumGlowAlpha, normalizeHexColor, normalizeChordStyle,
      abLoop, STORAGE, GLOW_PAIRS, store, renumberCurrent,
      fmtTime, toast,
-     playMetro, sfxReset, setPlaying, selectMarker,
-     layoutCanvas, glowPair, density, layoutDensity, drawDensity, densitySeekFromEvent,
+     setPlaying, selectMarker,
+     layoutCanvas, glowPair, density, layoutDensity, densitySeekFromEvent,
      bucketInfo, tapAB, clearAB, updateABButton, setCollapsed,
-     setSidebarOpen, loadLibrary, renderList, loadChart, backend, bindLoadEvents, startBufferAt,
+     setSidebarOpen, renderList, loadChart, backend, bindLoadEvents,
      sidebarJustOpened,
-     keepAudioAlive, audioNow, currentMediaTime, seekTo, play, pause, togglePlay, restart,
+     keepAudioAlive, currentMediaTime, seekTo, play, pause, togglePlay, restart,
      resumeAfterSeek, settleAfterSeek, stop } = A;
 
   function pulseGlow() {

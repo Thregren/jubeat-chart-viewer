@@ -1,10 +1,5 @@
 /* jubeat 谱面确认 — 第 2 层 · 音效：合成音 / 真素材（media/se）加载、打点音排程与输出总线 */
 //
-// 拆层顺序（见 index.html 末尾的 <script>）：app-base → app-audio → app-marker →
-// app-density → app-library → app-player → app-render → app-wiring → app.js。
-// 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
-// 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
-//
 // 按键音经本层音效总线统一输出。点击和太鼓有普通、16 分及更密、同押三档，
 // 拍手三档共用旧版合成音。
 (() => {

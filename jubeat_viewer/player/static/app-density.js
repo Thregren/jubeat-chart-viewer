@@ -1,9 +1,4 @@
 /* jubeat 谱面确认 — 第 4 层 · 物量条：note 密度柱状图、拖动定位、连击计数与 A–B 段落循环打点 */
-//
-// 拆层顺序（见 index.html 末尾的 <script>）：app-base → app-audio → app-marker →
-// app-density → app-library → app-player → app-render → app-wiring → app.js。
-// 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
-// 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
 (() => {
   "use strict";
 

@@ -17,7 +17,36 @@
   const builtinRequests=new Map();
   let catalogFailed=false;
 
-  const builtinIndex=root.JUBEAT_BACKGROUND_STORY_FILES;
+  let builtinIndex=root.JUBEAT_BACKGROUND_STORY_FILES;
+  let indexSource, indexRequest, externalOption;
+  let indexFailed=false;
+
+  function ensureIndex(){
+    if(builtinIndex||!indexSource||root.__recActive)return;
+    if(indexRequest)return indexRequest;
+    indexFailed=false;
+    indexRequest=new Promise(resolve=>{
+      const script=document.createElement('script');
+      const finish=()=>{
+        clearTimeout(timer);
+        script.onload=script.onerror=null;
+        script.remove();
+        builtinIndex=root.JUBEAT_BACKGROUND_STORY_FILES;
+        indexFailed=!builtinIndex;
+        resolve();
+      };
+      const timer=setTimeout(finish,20000);
+      script.onload=script.onerror=finish;
+      script.src=indexSource;
+      document.head.appendChild(script);
+    }).then(()=>{
+      indexRequest=null;
+      sync(activeSong);
+      if(builtinIndex && externalOption===undefined && !root.JUBEAT_BACKGROUND_STORY_INDEX_COMPLETE)
+        loadExternalCatalog();
+    });
+    return indexRequest;
+  }
 
   function indexedId(song,records){
     const id=typeof song==='string'?song:song?.id;
@@ -151,7 +180,7 @@
   function sync(song=activeSong){
     activeSong=song||null;
     if(!button)return;
-    const available=!!(recordFor(activeSong)||indexedId(activeSong,builtinIndex))&&!root.__recActive;
+    const available=!!(recordFor(activeSong)||indexedId(activeSong,builtinIndex)||(activeSong&&indexFailed))&&!root.__recActive;
     button.hidden=!available;
     button.disabled=!available;
     button.setAttribute('aria-expanded',String(available&&dialogIsOpen()));
@@ -160,6 +189,7 @@
 
   function select(song){
     closeDialog(false);
+    if(song)ensureIndex();
     sync(song);
   }
 
@@ -192,6 +222,14 @@
   async function open(){
     const song=app?.state?.song||activeSong;
     if(root.__recActive||dialogIsOpen())return;
+    if(!recordFor(song)&&!builtinIndex&&indexSource){
+      await ensureIndex();
+      if(activeSong!==song||dialogIsOpen())return;
+      if(indexFailed){
+        app.toast?.('故事索引加载失败，请再次点击重试');
+        return;
+      }
+    }
     const id=indexedId(song,builtinIndex);
     let record=recordFor(song)||cachedStory(id);
     if(!record&&id){
@@ -225,8 +263,12 @@
     button=app?.els?.btnBackgroundStory||document.getElementById('btnBackgroundStory');
     if(!button)return;
     button.addEventListener('click',open);
-    sync(app.state?.song||null);
-    if(options.loadExternal??!root.JUBEAT_BACKGROUND_STORY_INDEX_COMPLETE)loadExternalCatalog();
+    indexSource=root.document?.getElementById?.('story-index')?.content
+      ?.querySelector('script')?.getAttribute('src');
+    externalOption=options.loadExternal;
+    select(app.state?.song||null);
+    if(externalOption??((builtinIndex||!indexSource)&&!root.JUBEAT_BACKGROUND_STORY_INDEX_COMPLETE))
+      loadExternalCatalog();
   }
 
   function validRecord(id,record){

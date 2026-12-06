@@ -55,3 +55,13 @@ test('preview lives at transport right, hides without source, loops until toggle
   control.show({...song,assets:{audio:'songs/v/id/bgm.wav'}});assert.equal(button.hidden,true);
  }finally{globalThis.document=beforeDocument;globalThis.window=beforeWindow;}
 });
+
+test('reject URL syntax before fetching any version index', async () => {
+  for (const name of ['%2e%2e/x', '.%2E/x', '%252e%252e/x', 'x?y', 'x#y']) {
+    const versionIndexes = ['data/versions/v.json', 'data/versions/' + name + '.json'];
+    let calls = 0;
+    await assert.rejects(D.loadCatalog({format:F, songs:[], versionIndexes},
+      () => { calls++; }, R.safePath), /路径无效/);
+    assert.equal(calls, 0);
+  }
+});

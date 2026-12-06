@@ -1,9 +1,4 @@
 /* jubeat 谱面确认 — 第 6 层 · 播放：WebAudio / <audio> 两种后端、音源加载进度、seek / play / pause */
-//
-// 拆层顺序（见 index.html 末尾的 <script>）：app-base → app-audio → app-marker →
-// app-density → app-library → app-player → app-render → app-wiring → app.js。
-// 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
-// 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
 (() => {
   "use strict";
 
@@ -321,6 +316,16 @@
     return rate;
   }
 
+  function refreshChartDuration() {
+    const dur = computeDuration(state._parsed);
+    if (Math.abs(dur - (state.duration || 0)) > 0.01) {
+      state.duration = dur;
+      els.statTime.textContent = fmtTime(dur);
+      els.timeTotal.textContent = fmtTime(dur);
+      buildDensity();
+    }
+  }
+
   /**
    * WebAudio 不能保音调变速，所以一首歌第一次变速时只交接一次到媒体后端。
    * 交接后（包括切回 1x）都留在媒体后端，后续倍率直接改 playbackRate；
@@ -329,7 +334,6 @@
   function applyPlaybackRate() {
     const rate = selectedRate();
     if (backend.mode === 'webaudio' && rate !== 1 && backend.buf && backend.url) {
-      const off = (Number(els.offset.value) || 0) / 1000;
       const pos = rawAudioTime();
       const wasPlaying = playbackActive();
       pause();
@@ -377,13 +381,7 @@
       }
       // 慢网下谱面可能已经先显示出来了（当时只按谱面长度估的时长），元数据一到就修正
       if (state.song && state._parsed && el.dataset.src === audioUrl(state.song)) {
-        const dur = computeDuration(state._parsed);
-        if (Math.abs(dur - (state.duration || 0)) > 0.01) {
-          state.duration = dur;
-          els.statTime.textContent = fmtTime(dur);
-          els.timeTotal.textContent = fmtTime(dur);
-          buildDensity();
-        }
+        refreshChartDuration();
       }
       flushPendingSeek();
       refresh();
@@ -396,23 +394,19 @@
       sfxReset();
     });
     el.addEventListener("progress", refresh);
-    el.addEventListener("canplay", () => {
+    const onReady = () => {
       audioLoad.buffering = false;
       if (backend.mode === "element" && el.dataset.src === backend.url) {
         audioLoad.pending = false;
       }
       flushPendingSeek();
       refresh();
+    };
+    el.addEventListener("canplay", () => {
+      onReady();
       A.visitors?.event('audio_ready');
     });
-    el.addEventListener("canplaythrough", () => {
-      audioLoad.buffering = false;
-      if (backend.mode === "element" && el.dataset.src === backend.url) {
-        audioLoad.pending = false;
-      }
-      flushPendingSeek();
-      refresh();
-    });
+    el.addEventListener("canplaythrough", onReady);
     el.addEventListener("playing", () => {
       audioLoad.buffering = false;
       if (backend.mode === "element" && el.dataset.src === backend.url) {
@@ -584,13 +578,7 @@
       if (backend.mode === "element") loadElementSource(url);
       console.info(`[audio] 解码完成 ${buf.duration.toFixed(1)}s，使用 ${backend.mode} 播放`);
       if (state._parsed) {
-        const dur = computeDuration(state._parsed);
-        if (Math.abs(dur - (state.duration || 0)) > 0.01) {
-          state.duration = dur;
-          els.statTime.textContent = fmtTime(dur);
-          els.timeTotal.textContent = fmtTime(dur);
-          buildDensity();
-        }
+        refreshChartDuration();
       }
       flushPendingSeek();   // ?t= 深链接：buffer 一好就把位置落下去
       return true;

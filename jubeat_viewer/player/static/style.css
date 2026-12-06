@@ -975,7 +975,6 @@ button:focus-visible,
     var(--pad-idle);
   cursor: pointer;
   transition: background 0.04s linear, border-color 0.04s linear, box-shadow 0.04s linear;
-  overflow: hidden;
   padding: 0;
 }
 

@@ -452,3 +452,34 @@ serialTest("a complete story index skips downloading the legacy catalog", t => {
   Stories.install(app);
   assert.deepEqual(requests, []);
 });
+
+serialTest("lazy index retries and resolves against the latest selection", async t => {
+  const saved = globalThis.JUBEAT_BACKGROUND_STORY_FILES;
+  delete globalThis.JUBEAT_BACKGROUND_STORY_FILES;
+  t.after(() => {
+    if (saved === undefined) delete globalThis.JUBEAT_BACKGROUND_STORY_FILES;
+    else globalThis.JUBEAT_BACKGROUND_STORY_FILES = saved;
+  });
+  const {Stories, app, button} = installHarness(t, {withDocument: true});
+  const scripts = [];
+  document.head = {appendChild(script) { script.remove = () => {}; scripts.push(script); }};
+  document.getElementById = () => ({content: {querySelector: () => ({
+    getAttribute: () => "static/index.js",
+  })}});
+  Stories.install(app, {loadExternal: false});
+  assert.equal(scripts.length, 0);
+  Stories.select({id: "first"});
+  scripts[0].onerror();
+  await Promise.resolve();
+  assert.equal(button.hidden, false);
+  Stories.select({id: "first"});
+  Stories.select({id: "second"});
+  assert.equal(scripts.length, 2);
+  globalThis.JUBEAT_BACKGROUND_STORY_FILES = {first: "digest"};
+  scripts[1].onload();
+  await Promise.resolve();
+  assert.equal(button.hidden, true);
+  Stories.select({id: "first"});
+  assert.equal(button.hidden, false);
+  assert.equal(scripts.length, 2);
+});

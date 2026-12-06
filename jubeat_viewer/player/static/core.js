@@ -82,7 +82,7 @@
       return boundedTime(s.startSec + ((bf - s.startBeat) * 60) / s.bpm);
     }
 
-    function secToBeat(sec) {
+    function segmentAtTime(sec) {
       let lo = 0;
       let hi = segs.length - 1;
       while (lo < hi) {
@@ -90,19 +90,16 @@
         if (segs[mid].startSec <= sec) lo = mid;
         else hi = mid - 1;
       }
-      const s = segs[lo];
+      return segs[lo];
+    }
+
+    function secToBeat(sec) {
+      const s = segmentAtTime(sec);
       return s.startBeat + ((sec - s.startSec) * s.bpm) / 60;
     }
 
     function bpmAt(sec) {
-      let lo = 0;
-      let hi = segs.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (segs[mid].startSec <= sec) lo = mid;
-        else hi = mid - 1;
-      }
-      return segs[lo].bpm;
+      return segmentAtTime(sec).bpm;
     }
 
     return { beatToSec, secToBeat, bpmAt, segments: segs };
@@ -207,16 +204,21 @@
     return Math.abs(eighth - Math.round(eighth)) >= 1e-6;
   }
 
-  /** Precompute dense runs in chart beats; simultaneous heads count once.
-   * Stored on each note so seeking, looping and speed changes preserve parity.
-   */
-  function assignHitSoundVoices(notes) {
+  function groupSimultaneousNotes(notes) {
     const groups = [];
     for (const note of notes) {
       const last = groups[groups.length - 1];
       if (last && Math.abs(note.t - last.t) < 1e-4) last.notes.push(note);
       else groups.push({ t: note.t, beat: note.beat, notes: [note] });
     }
+    return groups;
+  }
+
+  /** Precompute dense runs in chart beats; simultaneous heads count once.
+   * Stored on each note so seeking, looping and speed changes preserve parity.
+   */
+  function assignHitSoundVoices(notes) {
+    const groups = groupSimultaneousNotes(notes);
     const connected = (a, b) => a && b && Number.isFinite(a.beat) && Number.isFinite(b.beat)
       && b.beat - a.beat > 1e-6 && b.beat - a.beat <= 0.25 + 1e-6;
     let ordinal = 0;
@@ -535,12 +537,7 @@
   const RHYTHM_COLORS = ["#66dcff", "#ffd16a", "#cf9cff", "#7ce3a5", "#ff95bb"];
   function rhythmColors(notes) {
     const similar = (a, b) => Math.abs(a - b) <= Math.max(1 / 96, Math.min(a, b) * .2);
-    const groups = [];
-    for (const note of notes) {
-      const last = groups[groups.length - 1];
-      if (last && Math.abs(note.t - last.t) < 1e-4) last.notes.push(note);
-      else groups.push({ t: note.t, beat: note.beat, notes: [note] });
-    }
+    const groups = groupSimultaneousNotes(notes);
     const gaps = groups.slice(1).map((group, i) => group.beat - groups[i].beat);
     const colors = new WeakMap();
     let slot = 0;

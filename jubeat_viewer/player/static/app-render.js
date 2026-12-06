@@ -1,9 +1,4 @@
 /* jubeat 谱面确认 — 第 7 层 · 渲染：推进 note 时间轴、单帧绘制与按需重画 */
-//
-// 拆层顺序（见 index.html 末尾的 <script>）：app-base → app-audio → app-marker →
-// app-density → app-library → app-player → app-render → app-wiring → app.js。
-// 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
-// 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
 (() => {
   "use strict";
 

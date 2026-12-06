@@ -1,9 +1,4 @@
 /* jubeat 谱面确认 — 第 5 层 · 曲库：侧栏折叠 / 锁缩放、列表渲染、选曲与加载谱面 */
-//
-// 拆层顺序（见 index.html 末尾的 <script>）：app-base → app-audio → app-marker →
-// app-density → app-library → app-player → app-render → app-wiring → app.js。
-// 每层一个 IIFE，共用 window.JubeatApp：顶部解构更早那层的接口；反向引用（更晚的
-// 层）写 A.xxx；跨层可变状态用文件末尾的 defineProperty 做活绑定。
 (() => {
   "use strict";
 
@@ -399,6 +394,9 @@
     }
 
     for (const old of ul.querySelectorAll('.song-spacer, .empty-list')) old.remove();
+    const filters = [els.levelFilter.value, els.difficultyFilter.value, els.holdFilter.value];
+    const filterKey = JSON.stringify(filters);
+    const hasFilter = filters.some(Boolean);
     let cursor = ul.firstChild, previous = 0;
     for (const index of indexes) {
       if (index > previous) ul.insertBefore(spacer(index - previous), cursor);
@@ -409,8 +407,12 @@
         songRows.set(song.id, row);
       }
       const {node, button, img, cover} = row;
-      button.querySelectorAll(".lv-chip").forEach(chip => chip.classList.toggle("filter-match",
-        !!(els.levelFilter.value || els.difficultyFilter.value || els.holdFilter.value) && matchesChart(chartOf(song, chip.dataset.code) || {})));
+      if (row.filterKey !== filterKey) {
+        for (const [chip, chart] of row.chips) {
+          chip.classList.toggle("filter-match", hasFilter && matchesChart(chart));
+        }
+        row.filterKey = filterKey;
+      }
       button.tabIndex = index === tabIndex ? 0 : -1;
       button.dataset.listIndex = String(index);
       node.setAttribute('aria-posinset', String(index + 1));
@@ -534,6 +536,7 @@
     btn.querySelector(".st").textContent = s.title;
     btn.querySelector(".ver").textContent = s.version;
     btn.querySelector(".ar").textContent = s.artist || "";
+    const chips = [];
     const lvset = btn.querySelector(".lvset");
     for (const code of ["BSC", "ADV", "EXT"]) {
       const c = chartOf(s, code);
@@ -542,14 +545,14 @@
       chip.className = "lv-chip " + diffClass(code);
       chip.dataset.code = code;
       chip.textContent = c.level || "?";
-      chip.classList.toggle("filter-match", !!(els.levelFilter.value || els.difficultyFilter.value || els.holdFilter.value) && matchesChart(c));
+      chips.push([chip, c]);
       lvset.appendChild(chip);
     }
     btn.title = [s.title, ...window.JubeatDirectory.missingLabels(s).map(x => "缺少" + x), s.resourceOnly ? "仅资源，无可玩谱面" : ""].filter(Boolean).join(" · ");
     btn.dataset.songId = s.id;
 
     li.appendChild(btn);
-    return {song: s, rank, node: li, button: btn, img, cover};
+    return {song: s, rank, chips, node: li, button: btn, img, cover};
   }
 
   async function selectSong(song, preferredCode = null, {preserveExcView = false, autoPreview = true} = {}) {
@@ -587,7 +590,7 @@
     // difficulties
     els.diffRow.replaceChildren();
     const selectedCode = pick?.code || "";
-    song.charts.forEach((c, i) => {
+    song.charts.forEach(c => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "diff-btn " + diffClass(c.code);

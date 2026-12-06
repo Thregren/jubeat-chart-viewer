@@ -180,7 +180,7 @@
       playbackBars.splice(begin + 1, finish - begin - 1,
         ...Array.from({ length: complete }, (_, i) => start + (i + 1) * 4 * period));
     }
-    for (const { first, last, start, end, period, complete, breakTick } of replacements.reverse()) {
+    for (const { first, last, start, end, complete, breakTick } of replacements.reverse()) {
       pulses.splice(first, last - first + 1, start, breakTick, end);
       increments.splice(first, last - first, complete * 4, 1);
     }

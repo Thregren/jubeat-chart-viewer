@@ -303,7 +303,6 @@
   const VERSION_ORDER = window.JubeatVersions.order;
   const VERSION_LABEL = window.JubeatVersions.labels;
   const DIFF_CLASS = { BSC: "lv-bsc", BAS: "lv-bsc", ADV: "lv-adv", EXT: "lv-ext" };
-  const DIFF_ORDER = { BSC: 0, BAS: 0, ADV: 1, EXT: 2 };
 
   function versionRank(v) {
     const i = VERSION_ORDER.indexOf(v);
@@ -488,10 +487,7 @@
     return settings.access(key, value);
   }
 
-  // —— utils（纯逻辑在 core.js，node 可测） ——
-  const beatToFloat = Core.beatToFloat;
-  const buildTimeMap = Core.buildTimeMap;
-
+  // —— utils（谱面编号与显示） ——
   /** 顺序数字的三个参数（选项区可改，默认见 core.js 的常量） */
   function phraseParams() {
     const num = (el, dflt) => {

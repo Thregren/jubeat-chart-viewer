@@ -13,7 +13,8 @@
         || !Array.isArray(manifest.songs) || manifest.songs.length > maxSongs)
       throw Error('版本索引清单无效');
     for (const path of paths) {
-      if (!validPath(path) || !path.startsWith('data/versions/') || !path.endsWith('.json')) throw Error('版本索引路径无效');
+      // Index paths go directly to fetch. Reject URL escapes, queries and fragments.
+      if (!validPath(path) || /[%?#]/.test(path) || !path.startsWith('data/versions/') || !path.endsWith('.json')) throw Error('版本索引路径无效');
     }
     const parts = new Array(paths.length); let next = 0, total = manifest.songs.length, failure = null;
     const workers = Array.from({length: Math.min(4, Math.max(1, concurrency), paths.length)}, async () => {

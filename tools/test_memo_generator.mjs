@@ -6,6 +6,31 @@ const require = createRequire(import.meta.url);
 const { create, playbackNumbers, rhythmPositions, formatMeasure } = require('../jubeat_viewer/player/static/memo-generator.js');
 const chartAt = (note, time = [{ beat: 0, bpm: 120 }]) => ({ time, note });
 
+test('Elemental Creation EXT bars 13–14 without exact events', () => {
+  const hits = [
+    [0,12], [23,6], [23,14], [48,1], [72,9], [96,7], [120,13], [131,15],
+    [144,2], [156,5], [168,11], [180,0],
+    [192,3], [216,14], [240,10], [264,6], [287,1], [312,12],
+    [336,15], [348,8], [360,7], [372,0],
+  ];
+  const chart = chartAt(hits.map(([tick, index]) => ({ beat: [48, tick, 48], index })),
+    [{ beat: 0, bpm: 212 }]);
+  chart.meta = { source_format: 'eve' };
+  const bars = create(chart).measures.slice(12);
+  assert.deepEqual(bars.map(bar => formatMeasure(bar).split('\n')), [
+    ['⑪③⑧口  |①－②－|', '口⑨②⑤  |③－④－|', '口④口⑩  |⑤－⑥⑦|', '①⑥②⑦  |⑧⑨⑩⑪|'],
+    ['⑩⑤口①  |①－②－|', '口口④⑨  |③－④－|', '⑧口③口  |⑤－⑥－|', '⑥口②⑦  |⑦⑧⑨⑩|'],
+  ]);
+});
+
+test('MC boundary correction preserves playback times and close attacks', () => {
+  const chart = chartAt([191, 239, 241].map(tick => ({ beat: [0, tick, 48], index: 1 })));
+  chart.meta = { creator: 'jubeat' };
+  const groups = create(chart).measures[1].groups;
+  assert.deepEqual(groups.map(g => g.beat), [4, 239 / 48, 241 / 48]);
+  assert.equal(groups[0].chartSeconds, 191 / 96);
+});
+
 test('chooses grids per beat and splits the 4×4 diagram when a pad repeats', () => {
   const chart = chartAt([
     { beat: [0, 1, 4], index: 1 },

@@ -301,9 +301,24 @@
     return groups;
   }
 
+  // Arcade MC conversion can round a sixteenth one 1/48-beat tick
+  // early or late. Correct notation before splitting beats and measures.
+  function alignArcadeMC(groups, clock) {
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      const target = Math.round(group.beat * 4) / 4;
+      if (Math.abs(Math.abs(group.beat - target) - 1 / 48) > EPS) continue;
+      // Leave distinct nearby attacks in place, including pairs straddling a grid line.
+      if (groups[i - 1]?.beat >= target - 1 / 48 - EPS ||
+          groups[i + 1]?.beat <= target + 1 / 48 + EPS) continue;
+      group.beat = target;
+      group.notationSeconds = clock.beatToSec(target);
+    }
+  }
+
   function beforeBoundary(group, boundary, clock, origin, tolerance) {
     // EVE commonly truncates beat heads to the preceding tick.
-    return group.chartSeconds < clock.beatToSec(origin + boundary) - tolerance - EPS;
+    return (group.notationSeconds ?? group.chartSeconds) < clock.beatToSec(origin + boundary) - tolerance - EPS;
   }
 
   function measureStarts(arcade, clock, origin, first, last, explicit, tolerance) {
@@ -355,7 +370,7 @@
         if (slot < 0 || slot >= size || slots[slot] ||
             offsetBeats > maxOffsetBeats + EPS ||
             (separateCloseHits && offset - previousOffset < 0.5 / division - EPS) ||
-            Math.abs(clock.beatToSec(startBeat + slot / division) - group.chartSeconds) > tolerance + EPS) {
+            Math.abs(clock.beatToSec(startBeat + slot / division) - (group.notationSeconds ?? group.chartSeconds)) > tolerance + EPS) {
           fits = false;
           break;
         }
@@ -433,6 +448,11 @@
     const tolerance = arcade ? 1.25 / arcade.rate : origin.status === "estimated" ? 0.008 : 0;
     const estimatedVideo = origin.status === "estimated" && chart.meta?.source_format === "video_transcription";
     const groups = collectActions(chart, arcade, clock);
+    const format = chart.meta?.source_format;
+    if (!arcade && origin.beat === 0 &&
+        (format === "eve" || format === "jbsq" || (!format && chart.meta?.creator === "jubeat"))) {
+      alignArcadeMC(groups, clock);
+    }
     const result = { measures: [], originBeat: origin.beat, originStatus: origin.status, barlineSource: null };
     if (!groups.length) return result;
 

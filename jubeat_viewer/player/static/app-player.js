@@ -148,6 +148,7 @@
    * 那样进度条会一直挂在那儿。只在真的在等数据时才显示。
    */
   function loadBusy() {
+    if (waitingForStartupBuffer()) return true;
     if (audioLoad.fetching || audioLoad.decoding) return true;
     // pending 只是「还没拿到能播的数据」；只要现在能立刻出声，它就该让位
     if (audioLoad.pending && !playbackLoaded()) return true;
@@ -156,11 +157,11 @@
     return audioLoad.buffering && (state.playing || !els.audio.paused);
   }
 
-  function setLoadVisible(on) {
+  function setLoadVisible(on, busy = on) {
     // 音源或谱面未就绪时禁用播放；同首歌切难度失败时保留的音源也不能独自起播。
     const chartReady = !!state.chart && !!state._parsed;
-    els.btnPlay.disabled = on || !chartReady;
-    els.btnPlay.title = on ? "音源加载中…" : chartReady ? "播放/暂停 (Space)" : "请先选择有效谱面";
+    els.btnPlay.disabled = busy || !chartReady;
+    els.btnPlay.title = busy ? "音源加载中…" : chartReady ? "播放/暂停 (Space)" : "请先选择有效谱面";
     if (audioLoad.visible === on) return;
     audioLoad.visible = on;
     els.loadRow.hidden = !on;
@@ -242,6 +243,8 @@
       return;
     }
     if (!audioLoad.visible) { setLoadVisible(false); return; }
+    // Keep the completion indicator visible without delaying playback.
+    setLoadVisible(true, false);
     if (audioLoad.hideTimer) return;
     renderLoadMeter();
     audioLoad.hideTimer = setTimeout(() => {
@@ -446,15 +449,46 @@
     });
   }
 
+  // Ogg metadata may require a range request at EOF. The first canplay
+  // can cover only one page while the browser reconnects for the next.
+  let streamStartup = null;
+  function waitingForStartupBuffer() {
+    const gate = streamStartup;
+    if (!gate) return false;
+    const el = els.audio;
+    if (el.dataset.src === gate.url && backend.url === gate.url &&
+        el.paused && !el.error && el.readyState >= 2) {
+      const pos = el.currentTime;
+      const target = Math.min(pos + 8, el.duration - 0.05);
+      const ranges = el.buffered;
+      let ready = false;
+      for (let i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= pos + 0.05 && ranges.end(i) >= target) ready = true;
+      }
+      if (!ready) {
+        // Some browsers suspend preloading until a user gesture.
+        gate.timer ??= setTimeout(() => {
+          if (streamStartup === gate) { streamStartup = null; updateLoadMeter(); }
+        }, 8000);
+        return true;
+      }
+    } else if (backend.url === gate.url && el.paused && !el.error && el.readyState < 2) {
+      return false;
+    }
+    clearTimeout(gate.timer);
+    streamStartup = null;
+    return false;
+  }
+
   /** 变速、解码失败或 ?media=1 时启动 <audio>；已下载的音频通过 Blob 复用。 */
-  function loadElementSource(url) {
+  function loadElementSource(url, stream = false) {
     if (backend.url !== url) return;
     resetFetchProgress();
     elementSourcePending = true;
     audioLoad.pendingLabel = "音频加载";
     audioLoad.pending = true;
     updateLoadMeter();
-    els.audio.preload = backend.objectUrl ? "auto" : "metadata";
+    els.audio.preload = stream || backend.objectUrl ? "auto" : "metadata";
     preservePitch();
     els.audio.playbackRate = selectedRate();
     backend.rate = els.audio.playbackRate;
@@ -462,6 +496,7 @@
     els.audio.dataset.src = url;
     els.audio.currentTime = 0;
     els.audio.load();
+    if (stream) streamStartup = {url};
   }
 
   /** 音源是不是已经到齐、可以立刻出声了 */
@@ -505,11 +540,19 @@
     backend.mode = "element";
     pendingRateSeek = null;
     resetFetchProgress();
-    if (FORCE_MEDIA || NATIVE_FALLBACK || options.decode === false || A.mode?.preferNativeAudio || selectedRate() !== 1 || audioSession.decodeBlocked) {
+    // audioHeader cannot bound M4A PCM size. Stream it directly instead of
+    // downloading the whole file only to hand a Blob to the same media element.
+    const streamM4a = /\.m4a(?:[?#]|$)/i.test(url);
+    // Keep the decoded backend available for local libraries and ?media=0.
+    const streamOgg = globalThis.location?.protocol === "https:" &&
+      QUERY.get("media") !== "0" && options.decode !== true &&
+      /\.ogg(?:[?#]|$)/i.test(url) && !!els.audio.canPlayType?.('audio/ogg; codecs="opus"');
+    const stream = streamM4a || streamOgg;
+    if (stream || FORCE_MEDIA || NATIVE_FALLBACK || options.decode === false || A.mode?.preferNativeAudio || selectedRate() !== 1 || audioSession.decodeBlocked) {
       // ?media=1：故意的直出模式，进度交给 <audio> 自己报
       // A cancelled decoder may still be stuck inside the browser. New songs
       // can use native audio immediately instead of queueing another full file.
-      loadElementSource(url);
+      loadElementSource(url, stream);
       audioRequests.finish(request);
       return false;
     }

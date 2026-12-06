@@ -25,7 +25,7 @@ test('default browser recovery timers preserve the global receiver',()=>{
  `,context);
 });
 function timers(){const pending=new Map();let id=0;return{pending,setTimeout(fn){pending.set(++id,fn);return id},clearTimeout(id){pending.delete(id)},run(){const jobs=[...pending.values()];pending.clear();jobs.forEach(fn=>fn())}};}
-function player({nativeFallback=false,query="",userAgent="",fetchAudio}={}){
+function player({protocol="",nativeFallback=false,query="",userAgent="",fetchAudio}={}){
  const time=timers(),plays=[],sessions=[],toasts=[],rebuilt=[];let fetches=0,now=1000;
  const perf={now:()=>now};
  const element=()=>({classList:{toggle(){}},style:{},attributes:new Map(),setAttribute(name,value){this.attributes.set(name,value)}});
@@ -37,7 +37,7 @@ function player({nativeFallback=false,query="",userAgent="",fetchAudio}={}){
  const Runtime={...R,AudioSession:class extends R.AudioSession{constructor(){super(time);sessions.push(this)}}};
  const document={hidden:false};
  const window={JubeatApp:A,JubeatServices:{...Services,audioHeader:()=>({duration:60,sampleRate:48000,channels:2})},JubeatRuntime:Runtime,addEventListener(){},AudioContext:class{constructor(){Object.assign(this,ctx,{state:'running',currentTime:0});}}};
- vm.runInNewContext(source,{window,navigator:{userAgent},URL,Blob,URLSearchParams,location:{search:''},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
+ vm.runInNewContext(source,{window,navigator:{userAgent},URL,Blob,URLSearchParams,location:{search:'',protocol},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
   fetches++;
   return fetchAudio ? fetchAudio() : new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'audio/ogg'}});
  }});
@@ -544,4 +544,28 @@ test('WSOLA compatibility override leaves native presentation unadjusted',()=>{
  Object.assign(h.audio,{currentTime:10,readyState:4,paused:false,playbackRate:.5});h.A.state.playing=true;
  h.A.audioNow();h.audio.currentTime=10.01;h.A.audioNow();
  assert.equal(h.A.renderMediaTime(),10.01);assert.equal(h.A.rawMediaTime(),10.01);
+});
+
+test('HTTPS Ogg buffers past the first page and enables play before the meter fades', async () => {
+  const h = player({protocol: 'https:'});
+  h.audio.canPlayType = () => 'probably';
+  h.A.bindLoadEvents();
+  await h.A.prepareBuffer('song.ogg');
+  assert.equal(h.fetches(), 0);
+  h.audio.duration = 100;
+  h.audio.readyState = 3;
+  let end = 3;
+  h.audio.buffered = {length: 1, start: () => 0, end: () => end};
+  h.audio.emit('canplay');
+  assert.equal(h.A.els.btnPlay.disabled, true);
+  end = 10;
+  h.audio.emit('progress');
+  assert.equal(h.A.els.btnPlay.disabled, false);
+});
+
+test('HTTPS Ogg can explicitly use the decoded backend', async () => {
+  const h = player({protocol: 'https:', query: 'media=0'});
+  h.audio.canPlayType = () => 'probably';
+  await h.A.prepareBuffer('song.ogg');
+  assert.equal(h.fetches(), 1);
 });

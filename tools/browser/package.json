@@ -1,5 +1,8 @@
 {
   "private": true,
   "description": "Isolated browser regression tooling; no browser dependency is shipped to users.",
-  "devDependencies": {"playwright": "1.62.1"}
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "terser": "5.51.4"
+  }
 }

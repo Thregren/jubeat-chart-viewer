@@ -35,7 +35,7 @@ function player({protocol="",nativeFallback=false,query="",userAgent="",fetchAud
  const ctx={state:'running',currentTime:0,resume(){return Promise.resolve()},decodeAudioData(){return Promise.resolve({length:4096,numberOfChannels:2,duration:60})},createGain(){return{connect(){}}},createAnalyser(){return{connect(){}}},createBufferSource(){return{playbackRate:{value:1},connect(){},stop(){},disconnect(){},start(_,off){plays.push({url:A.backend.url,off})}}}};
  const A={services:new Services.Services(),QUERY:new URLSearchParams(query),els,state:{playing:false,song:{id:'first',audioInfo:{duration:60,sampleRate:48000,channels:2}},chart:{},_parsed:{},baseOffset:0,duration:60},density:{placeholder:false},audioCtx:ctx,mediaCompatibility:{nativeFallback},fmtTime:String,fmtBytes:n=>n?String(n):'',toast(message){toasts.push(message)},sfxReset(){},requestPaint(){},setPlaying(v){A.state.playing=v},drawDensity(){},rebuildVisualState(t){rebuilt.push(t)},audioUrl(){return A.backend.url},computeDuration(){return 60},buildDensity(){}};
  const Runtime={...R,AudioSession:class extends R.AudioSession{constructor(){super(time);sessions.push(this)}}};
- const document={hidden:false};
+ const document={hidden:false, listeners:{},addEventListener(type,fn){this.listeners[type]=fn;}};
  const window={JubeatApp:A,JubeatServices:{...Services,audioHeader:()=>({duration:60,sampleRate:48000,channels:2})},JubeatRuntime:Runtime,addEventListener(){},AudioContext:class{constructor(){Object.assign(this,ctx,{state:'running',currentTime:0});}}};
  vm.runInNewContext(source,{window,navigator:{userAgent},URL,Blob,AbortController,URLSearchParams,location:{search:'',protocol},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
   fetches++;
@@ -619,4 +619,32 @@ test('iPhone streams first and adopts the latest scrub after asynchronous decode
  assert.equal(h.A.backend.mode, 'webaudio');
  assert.equal(h.plays.at(-1).off, 10.5);
  assert.equal(h.audio.paused, true);
+});
+
+test('stream jumps reject disjoint ranges and ignore a previous song completion', async () => {
+ let finish;
+ const h = player({fetchAudio:() => new Promise(done => {finish = done;})});
+ h.A.bindLoadEvents();
+ await h.A.prepareBuffer('a.m4a');
+ h.audio.readyState = 4;
+ h.audio.duration = 60;
+ h.audio.emit('loadedmetadata');
+ h.audio.buffered = {length:2, start:i=>i?55:0, end:i=>i?60:20};
+ const blocked = () => {
+  let stopped = false;
+  h.document.listeners.keydown({type:'keydown', target:{id:'timelineCanvas'}, key:'End',
+   preventDefault(){}, stopImmediatePropagation(){stopped=true;}});
+  return stopped;
+ };
+ assert.ok(blocked());
+ assert.ok(blocked());
+ assert.equal(h.fetches(),1);
+ const first = finish;
+ await h.A.prepareBuffer('b.m4a');
+ first(new Response(new Uint8Array(100)));
+ await turn();
+ assert.ok(blocked());
+ finish(new Response(new Uint8Array(200)));
+ await turn();
+ assert.equal(blocked(),false);
 });

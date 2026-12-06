@@ -266,6 +266,7 @@
     transport.releaseObject();
   }
   function cancelAudioLoad() {
+    clearStreamedSong();
     clearSeekStream();
     clearFetchProgressTimer();
     transport.cancel();
@@ -436,6 +437,71 @@
   // Ogg metadata may require a range request at EOF. The first canplay
   // can cover only one page while the browser reconnects for the next.
   let streamStartup = null;
+  // A canplay event (or a range at EOF) does not imply a complete song.
+  let streamedSong = null;
+  function clearStreamedSong() {
+    streamedSong?.controller?.abort();
+    streamedSong = null;
+  }
+
+  function completeMedia(el) {
+    if (!Number.isFinite(el.duration) || el.duration <= 0) return false;
+    const ranges = el.buffered;
+    // AAC priming can leave a small leading gap. Internal holes are never OK.
+    return ranges.length === 1 && ranges.start(0) <= 0.05 &&
+      ranges.end(0) >= el.duration - 0.001;
+  }
+
+  async function finishStream(song) {
+    if (song.controller) return;
+    const controller = new AbortController();
+    song.controller = controller;
+    const timer = setTimeout(() => controller.abort(), 180000);
+    try {
+      const response = await fetch(song.url, {cache: "force-cache", signal: controller.signal});
+      if (response.status !== 200) throw Error("Incomplete response");
+      const bytes = await window.JubeatRuntime.readBytes(response, 16 * 1024 * 1024);
+      if (song !== streamedSong || controller.signal.aborted) return;
+      const length = Number(response.headers.get("content-length"));
+      if (!bytes.byteLength || (length && !response.headers.get("content-encoding") &&
+          length !== bytes.byteLength)) throw Error("Truncated audio");
+      song.bytes = bytes;
+      song.complete = true;
+      if (seekStream) void prepareSeekBuffer();
+      toast("音乐已完整加载，可以跳转了");
+    } catch (_) {
+      if (song === streamedSong && !song.complete) toast("音乐尚未完整加载，请稍后重试");
+    } finally {
+      clearTimeout(timer);
+      song.controller = null;
+    }
+  }
+
+  // Capture before the controls pause playback, clear A–B, or move the cursor.
+  function guardChartJump(event) {
+    const song = streamedSong;
+    if (!song || song.complete || backend.url !== song.url ||
+        backend.mode !== "element" || backend.objectUrl || A.mode?.ownsFrame) return;
+    const node = event.target;
+    const bar = node === els.densityCanvas || node?.id === "timelineCanvas";
+    const jump = event.type === "pointerdown" ? bar && event.button === 0 :
+      event.type === "keydown" ? bar && ["ArrowLeft","ArrowRight","Home","End"].includes(event.key) :
+      node?.closest?.("#btnMemoPrevious, #btnMemoNext, #memoList .memo-measure");
+    if (!jump) return;
+    if (!elementSourcePending && completeMedia(els.audio)) {
+      song.complete = true;
+      if (seekStream) void prepareSeekBuffer();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    toast("音乐还在加载，完整加载后才能跳转。请稍后再试。");
+    void finishStream(song);
+  }
+  for (const type of ["pointerdown", "keydown", "click"]) {
+    document.addEventListener?.(type, guardChartJump, true);
+  }
+
   let seekStream = null;
   function clearSeekStream() {
     seekStream?.controller?.abort();
@@ -481,9 +547,14 @@
     try {
       const ctx = A.audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
       if (ctx.state !== "running") ctx.resume().catch(() => {});
-      const res = await fetch(job.url, {cache: "force-cache", signal});
-      if (!res.ok) return;
-      const bytes = await window.JubeatRuntime.readBytes(res, 8 * 1024 * 1024);
+      let bytes = streamedSong?.bytes;
+      if (!bytes) {
+        const res = await fetch(job.url, {cache: "force-cache", signal});
+        if (res.status !== 200) return;
+        bytes = await window.JubeatRuntime.readBytes(res, 8 * 1024 * 1024);
+      } else {
+        streamedSong.bytes = null;
+      }
       const header = job.m4a ? catalogAACHeader(bytes, info) : service.audioHeader(bytes);
       if (!Number.isFinite(header.duration) || service.pcmBytes({
         duration: Math.max(info.duration, header.duration),
@@ -545,7 +616,7 @@
     els.audio.dataset.src = url;
     els.audio.currentTime = 0;
     els.audio.load();
-    if (stream) streamStartup = {url};
+    if (stream) { streamStartup = {url}; streamedSong = {url}; }
   }
 
   /** 音源是不是已经到齐、可以立刻出声了 */
@@ -612,6 +683,7 @@
 
   /** 把音源解码成 AudioBuffer（换歌时调用；失败就继续用 <audio> 直出） */
   async function prepareBuffer(url, options = {}) {
+    clearStreamedSong();
     clearSeekStream();
     pausedSource = null;
     const request = audioRequests.start(90000);

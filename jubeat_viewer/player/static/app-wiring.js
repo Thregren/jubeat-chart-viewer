@@ -189,6 +189,11 @@
         store(STORAGE.metroVolume, els.metroVolume.value);
         A.prepareSfx({ unlock: true });
       });
+      els.chordSound?.addEventListener("change", () => {
+        state.chordSound = els.chordSound.checked;
+        store(STORAGE.chordSound, state.chordSound ? "1" : "0");
+        A.prepareSfx({ unlock: true });
+      });
       els.showCombo.addEventListener("change", () => {
         store(STORAGE.showCombo, els.showCombo.checked ? "1" : "0");
       });
@@ -279,6 +284,7 @@
         autoPreview: store(STORAGE.autoPreview),
         metroSound: store(STORAGE.metroSound),
         metroVolume: store(STORAGE.metroVolume),
+        chordSound: store(STORAGE.chordSound),
         showCombo: store(STORAGE.showCombo),
         firstMarker: store(STORAGE.firstMarker),
         showNumbers: store(STORAGE.showNumbers),
@@ -306,13 +312,15 @@
       els.autoPreview.checked = !recording && (saved.autoPreview == null || textOf(saved.autoPreview) === "1");
       // 旧分组及其它非法值迁移到「点击」，再恢复下拉框。
       let metroSound = saved.metroSound == null ? null : textOf(saved.metroSound);
-      if (metroSound != null && !["", "abc", "ub-v2", "click", "taiko", "clap"].includes(metroSound)) {
+      if (metroSound != null && !["", "abc", "ub-v2", "click", "taiko", "clap", "cabinet"].includes(metroSound)) {
         metroSound = "click";
         store(STORAGE.metroSound, "click");
       }
       restoreSelectValue(els.metroSound, recording ? "" : (metroSound ?? "taiko"));
       if (!recording && QUERY.get("sfx") === "abc") els.metroSound.value = "abc";
       els.metroVolume.value = String(window.JubeatCore.soundEffectVolume(saved.metroVolume));
+      state.chordSound = saved.chordSound == null || textOf(saved.chordSound) === "1";
+      if (els.chordSound) els.chordSound.checked = state.chordSound;
       const savedSettingsVersion = Number(store(STORAGE.settingsVersion)) || 0;
       // 设置版本 2：「总连击 / marker 顺序数字」改为默认打开。
       // 老版本存过 0 的浏览器也吃一次新默认值（只忽略一次，之后照旧记住用户的选择）。

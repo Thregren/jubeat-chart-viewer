@@ -31,6 +31,10 @@
       B: { name: "ub-v2-cha", amp: 0.80 },
       C: { name: "ub-v2-kak", amp: 0.92 },
     }],
+    ["cabinet", {
+      normal: { name: "cabinet-tap", amp: 0.95 },
+      chord: { name: "cabinet-chord", amp: 0.95 },
+    }],
   ]);
 
   const BUNDLED_SAMPLES = new Set(
@@ -261,12 +265,16 @@
       if (gain <= 0) return;
       const samplesForKind = SAMPLE_PRESETS.get(kind);
       if (samplesForKind) {
-        const voice = variant === "B" || variant === "C" ? variant : "A";
-        const { name, amp } = samplesForKind[voice];
+        const voice = samplesForKind[variant] ?? samplesForKind.A ?? samplesForKind.normal;
         const out = dest || sfxBus() || audioCtx.destination;
-        if (!playSe(name, t, gain, out, { sampleAmp: amp })) {
+        if (!playSe(voice.name, t, gain, out, { sampleAmp: voice.amp })) {
           prepareSamples(kind);
-          SFX.soundABC?.(audioCtx, t, voice, out, gain * 1.8);
+          if (samplesForKind.A) {
+            const abcVoice = variant === "B" || variant === "C" ? variant : "A";
+            SFX.soundABC?.(audioCtx, t, abcVoice, out, gain * 1.8);
+          } else {
+            SFX.SFX_VOICES?.click?.[v]?.(audioCtx, t, gain, out);
+          }
         }
         return;
       }
@@ -335,12 +343,13 @@
     playSoundVariant("normal", when, dest);
   }
 
-  /** 切换到 UB 音色时先等主音载入，再播放试听。 */
+  /** 素材音色先等试听所需的采样载入。 */
   async function previewSfx(variant = "normal") {
     const kind = els.metroSound.value;
     const voices = SAMPLE_PRESETS.get(kind);
     if (voices) {
-      await (seLoads.get(voices.A.name)?.promise || samplePreloads.get(kind));
+      const voice = voices.A ?? voices[variant] ?? voices.normal;
+      await (seLoads.get(voice.name)?.promise || samplePreloads.get(kind));
       if (els.metroSound.value !== kind) return;
     }
     playSoundVariant(variant);
@@ -353,16 +362,17 @@
   function playHitSound(note, when = null, dest = null, chord = false) {
     if (!els.metroSound.value || !note) return;
     const kind = normalizedKind(els.metroSound.value);
-    if (kind === "abc" || SAMPLE_PRESETS.has(kind)) {
+    if (kind === "abc" || SAMPLE_PRESETS.get(kind)?.A) {
       playSoundVariant(note.hitSoundVoice || "A", when, dest);
       return; // 同押沿用预先分配的音色。
     }
     const parsed = state._parsed;
     const beat = Number.isFinite(note.beat) ? note.beat
       : parsed && parsed.secToBeat ? parsed.secToBeat(note.t) : NaN;
+    const chordSound = state.chordSound !== false;
     const variant = Core.hitSoundKind
-      ? Core.hitSoundKind(beat, { chord, chordSound: true })
-      : chord ? "chord" : "normal";
+      ? Core.hitSoundKind(beat, { chord, chordSound })
+      : chord && chordSound ? "chord" : "normal";
     playSoundVariant(variant, when, dest);
   }
 
@@ -430,7 +440,7 @@
   let sfxTimer = 0;
   let sfxConfiguration = '';
   function sfxTimerSync(prepare = true) {
-    const configuration = `${els.metroSound.value}:${metroGain(1)}:${!!A.mode?.ownsFrame}`;
+    const configuration = `${els.metroSound.value}:${metroGain(1)}:${!!A.mode?.ownsFrame}:${state.chordSound !== false}`;
     if (configuration !== sfxConfiguration) {
       sfxConfiguration = configuration;
       sfxReset();

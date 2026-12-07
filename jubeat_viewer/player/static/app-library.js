@@ -166,14 +166,14 @@
       {
         const selectedVersion = els.versionFilter.value;
         els.versionFilter.replaceChildren(new Option("全部版本", ""));
-        const versions = (data.versions || []).slice().sort((a, b) => versionRank(a) - versionRank(b));
-        for (const v of versions) {
+        const versions = new Set([...(data.versions || []), ...(window.JubeatVersions.showWhenEmpty || [])]);
+        for (const v of [...versions].sort((a, b) => versionRank(a) - versionRank(b))) {
           const opt = document.createElement("option");
           opt.value = v;
           opt.textContent = versionLabel(v);
           els.versionFilter.appendChild(opt);
         }
-        els.versionFilter.value = data.versions.includes(selectedVersion) ? selectedVersion : "";
+        els.versionFilter.value = versions.has(selectedVersion) ? selectedVersion : "";
         A.libraryFilters?.sync();
       }
       renderList();

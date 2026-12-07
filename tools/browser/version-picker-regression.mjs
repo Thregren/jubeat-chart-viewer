@@ -28,8 +28,18 @@ try {
     assert.equal(await page.locator('#search').inputValue(), '');
     const counts = await page.locator('#versionList .version-song-count').evaluateAll(elements =>
       elements.map(element => ({text: element.textContent, right: element.getBoundingClientRect().right})));
-    assert.deepEqual(counts.map(count => count.text), ['320 首', ...Array(8).fill('40 首')]);
+    assert.deepEqual(counts.map(count => count.text), ['320 首', '0 首', ...Array(8).fill('40 首')]);
     assert(counts.every(count => count.right === counts[0].right), 'Version counts align at the right edge');
+    await page.locator('#search').fill("U'nit");
+    const unit = page.locator('#versionList [data-version="jubeat-unit"]');
+    assert.equal(await unit.locator('.marker-name').textContent(), "jubeat U'nit");
+    assert.equal(await unit.locator('.version-song-count').textContent(), '0 首');
+    await unit.locator('img').evaluate(image => image.decode());
+    assert((await unit.locator('img').getAttribute('src')).endsWith('/version-logo-jubeat-unit.png'));
+    await unit.click();
+    assert.equal(await page.locator('#versionFilter').inputValue(), 'jubeat-unit');
+    assert.equal(await page.locator('#listCount').textContent(), '0 首');
+    await page.locator('#btnVersionLibrary').click();
     await page.locator('#search').fill('v2');
     await page.waitForFunction(() => document.querySelectorAll('#versionList [data-version]').length === 1);
     assert.equal(await page.locator('#versionList .version-song-count').textContent(), '40 首');

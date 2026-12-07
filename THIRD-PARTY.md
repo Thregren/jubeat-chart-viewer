@@ -11,6 +11,7 @@ HTML/CSS/JS）、`tools/`、`deploy/`、`electron/` 里的脚本、配置与应�
 | 路径 | 内容 | 出处 / 说明 |
 |---|---|---|
 | `jubeat_viewer/player/static/theme-art-v1-*.webp` | 各版本界面主题装饰 | 从相应游戏版本的背景或标题纹理缩放导出；来源清单见 `docs/theme-assets.json`。 |
+| `jubeat_viewer/player/static/version-logo-jubeat-unit.png` | jubeat U'nit 标识 | [KONAMI 官方网站原图](https://eacache.s.konaminet.jp/game/jubeat/unit/teaser/img/top/logo.png) |
 | `marker/jubeat_official/` | **官方** marker 逐帧 PNG（58 套设计 × MA/H1–H4/FR 三通道，5524 张 160×160） | 主要从街机 jubeat（beyond the ave.，l44）的 `contents/data/d3/model/*.bin` 里逐帧解出；小埋/NEW GAME!/永谷园联动恢复自 Qubell，Otoca d’or 来自 plus，Stealth 历史画风来自各代 HDD，甜品站来自华立中国版并缩至160px；完整来源与转换见 `additional-markers-provenance.json`，推出时间来源见 `release-sources.json`；小埋的角色版权及逐帧校验见 `marker/jubeat_official/tm0041-provenance.json`；街机渲染时序从 `jubeat.dll` 反汇编读出，中国版甜品站采用单独的查看器适配时序，见 `marker/jubeat_official/README.md` |
 | `marker/jubeat_marker_frames/` | marker 逐帧 PNG、判定爆花特效、preview、filmstrip | 社区公开配布（yuisin、Amy、jujube / Stepland、jubeat analyser 等），逐条出处记在 `marker/jubeat_marker_frames/README.md` 与各素材的 `meta.json` |
 | `marker/jubeat_marker_banners/` | 各版本 banner | 官方素材整理 |
@@ -39,6 +40,8 @@ HTML/CSS/JS）、`tools/`、`deploy/`、`electron/` 里的脚本、配置与应�
   [オラ](https://www.myinstants.com/en/instant/star-platinum-single-ora-14465/) 和
   [無駄](https://www.myinstants.com/en/instant/dio-muda-muda-8321/) 采样。同押由拳击采样处理而成。
   原动画集数和再分发授权尚未核实。
+- `jubeat_viewer/player/static/cabinet-tap.wav` 来自《Conflict》音乐魔方机台录像 C048 的节拍音，使用同曲音频辅助消除背景音乐。
+  `cabinet-chord.wav` 使用该采样的起音和模拟面板共振制作。
 - 构建产物（`site/`、`dist-php/`、`electron/dist/`）不入库。
 - 公网部署请自行加 Basic Auth 或 IP 白名单，见 [deploy/README.md](deploy/README.md)。
 

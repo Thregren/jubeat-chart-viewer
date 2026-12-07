@@ -16,8 +16,10 @@
     "jubeat-festo",
     "jubeat-ave",
     "jubeat-beyond-ave",
-    "音乐魔方"
+    "音乐魔方",
+    "jubeat-unit"
   ],
+  "showWhenEmpty": ["jubeat-unit"],
   "labels": {
     "jubeat": "jubeat（2008-07）",
     "jubeat-ripples": "jubeat ripples（2009-08）",
@@ -35,7 +37,8 @@
     "jubeat-festo": "jubeat festo（2018-09）",
     "jubeat-ave": "jubeat Ave.（2022-08）",
     "jubeat-beyond-ave": "jubeat beyond the Ave.（2023-09）",
-    "音乐魔方": "音乐魔方（中国版 2025-12）"
+    "音乐魔方": "音乐魔方（中国版 2025-12）",
+    "jubeat-unit": "jubeat U'nit（试运营 2026-12）"
   },
   "display": {
     "jubeat": "jubeat",
@@ -54,6 +57,7 @@
     "jubeat-festo": "jubeat festo",
     "jubeat-ave": "jubeat Ave.",
     "jubeat-beyond-ave": "jubeat beyond the Ave.",
-    "音乐魔方": "音乐魔方"
+    "音乐魔方": "音乐魔方",
+    "jubeat-unit": "jubeat U'nit"
   }
 }

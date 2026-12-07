@@ -395,21 +395,32 @@ test('素材路径与合成路径电平对齐：SAMPLE_AMP 校准值 1.409', () 
   assert.doesNotMatch(src, /gain\s*\*\s*2\.2/, '不得再使用未校准的 2.2 倍放大');
 });
 
-test('同押一批只发一次，旧页面上的关闭值不影响独立同押档', async () => {
-  const h = player();
-  h.respond(() => ({ok: false, status: 404}));
-  h.A.els.chordSound = {checked: false};
-  h.A.state.notes = [
-    {t: 1.01, beat: 0.25, groupSize: 2},
-    {t: 1.01, beat: 0.25, groupSize: 2},
-  ];
-  h.position(1);
-  h.A.setPlaying(true); await settle();
-  h.voiceCalls.length = 0;
-  h.tick();
-  assert.equal(h.voiceCalls.length, 1);
-  assert.equal(h.voiceCalls[0].variant, 'chord');
-  assert.equal(h.forbiddenCalls.length, 0);
+test('切换同押独立音效会替换已排程的音，每组同押仍只响一次', async () => {
+  for (const kind of KINDS) {
+    const h = player({kind});
+    h.respond(() => ({ok: false, status: 404}));
+    h.A.state.notes = [
+      {t: 1.05, beat: 0, groupSize: 2},
+      {t: 1.05, beat: 0, groupSize: 2},
+      {t: 1.10, beat: 0.25, groupSize: 2},
+      {t: 1.10, beat: 0.25, groupSize: 2},
+    ];
+    h.position(1);
+    h.A.setPlaying(true);
+    await settle();
+    h.tick();
+    assert.deepEqual(h.voiceCalls.map(call => call.variant), ['chord', 'chord'], kind);
+
+    const previousBus = h.voiceCalls[0].dest;
+    h.A.state.chordSound = false;
+    h.A.prepareSfx({unlock: true});
+    assert.ok(h.disconnects > 0, kind);
+    h.voiceCalls.length = 0;
+    h.tick();
+    assert.deepEqual(h.voiceCalls.map(call => call.variant), ['normal', 'sixteenth'], kind);
+    assert.notEqual(h.voiceCalls[0].dest, previousBus, kind);
+    assert.equal(h.forbiddenCalls.length, 0);
+  }
 });
 
 // ===================== v5 契约：兜底 / 无交替 / 总线 =====================
@@ -453,6 +464,34 @@ test('拍手的散打使用合成音，每批同押只播放一次录屏采样',
   assert.equal(h.started.length, 1);
   assert.equal(h.started[0].rate, 1);
   assert.equal(h.voiceCalls.length, 2);
+});
+
+test('机台节拍音按批次播放板击，同押开关关闭时使用实录单音', async () => {
+  const h = player({kind: 'cabinet'});
+  const buffers = [{duration: .09525}, {duration: .055}];
+  h.ctx.decodeAudioData = async () => buffers[h.requests.length - 1];
+  h.A.prepareSfx();
+  await h.A.previewSfx();
+  await settle();
+  assert.deepEqual(h.requests.map(({url}) => url), [
+    'static/cabinet-tap.wav?v=test', 'static/cabinet-chord.wav?v=test',
+  ]);
+  h.A.playHitSound({t: .25, beat: .25, hitSoundVoice: 'C'});
+  assert.deepEqual(h.started.map(({buffer}) => buffer), [buffers[0], buffers[0]]);
+  h.started.length = 0;
+
+  h.A.state.notes = [{t: .5, beat: .25}, {t: .5, beat: .25}];
+  h.position(.45);
+  h.A.setPlaying(true);
+  h.tick();
+  assert.deepEqual(h.started.map(({buffer}) => buffer), [buffers[1]]);
+
+  h.started.length = 0;
+  h.A.state.chordSound = false;
+  h.A.prepareSfx();
+  h.tick();
+  assert.deepEqual(h.started.map(({buffer}) => buffer), [buffers[0]]);
+  assert.equal(h.voiceCalls.length, 0);
 });
 
 test('拍手同押采样未载入时仍使用合成回落', async () => {

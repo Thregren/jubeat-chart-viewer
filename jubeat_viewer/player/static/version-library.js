@@ -8,7 +8,7 @@
   const otherFilters = [els.holdFilter, els.sortSelect, els.levelFilter, els.difficultyFilter, els.sortDirection];
   const logos = new Set(['jubeat', 'jubeat-plus', 'jukebeat', '音乐魔方', 'jubeat-ripples', 'jubeat-knit', 'jubeat-copious', 'jubeat-saucer',
     'jubeat-saucer-fulfill', 'jubeat-prop', 'jubeat-qubell', 'jubeat-clan', 'jubeat-festo',
-    'jubeat-ave', 'jubeat-beyond-ave']);
+    'jubeat-ave', 'jubeat-beyond-ave', 'jubeat-unit']);
   const logoAliases = new Map([
     ['jubeat-ripples-append', 'jubeat-ripples'],
     ['jubeat-copious-append', 'jubeat-copious'],

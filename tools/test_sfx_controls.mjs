@@ -31,9 +31,13 @@ function boot(opts = {}) {
   const controls = {
     autoPreview: {checked: false, addEventListener() {}},
     longHoldCountdown: {checked: false, addEventListener() {}},
+    chordSound: opts.legacyShare ? null : {
+      checked: false,
+      addEventListener(type, fn) {listeners['chordSound:' + type] = fn;},
+    },
     metroSound: {
       value: '',
-      options: [{value: ''}, {value: 'abc'}, {value: 'ub-v2'}, {value: 'clap'}, {value: 'click'}, {value: 'taiko'}],
+      options: [{value: ''}, {value: 'abc'}, {value: 'ub-v2'}, {value: 'clap'}, {value: 'cabinet'}, {value: 'click'}, {value: 'taiko'}],
       addEventListener(type, fn) {listeners[type] = fn;},
     },
   };
@@ -127,7 +131,7 @@ test('已移除或非法的音色设置迁移为点击并写回', () => {
 });
 
 test('合法的 metroSound 值（含「关」）不需要迁移、不被改写', () => {
-  for (const good of ['', 'abc', 'ub-v2', 'click', 'taiko', 'clap']) {
+  for (const good of ['', 'abc', 'ub-v2', 'click', 'taiko', 'clap', 'cabinet']) {
     const h = boot({saved: {metroSound: good}});
     assert.doesNotThrow(() => h.A.bindEvents(), `${good}: 恢复设置不得抛错`);
     assert.ok(!h.writes.some(w => w.key === 'metroSound'),
@@ -146,11 +150,13 @@ test('选择拍手时保存音色并触发试听', () => {
   assert.deepEqual(h.calls.previewSfx, [undefined]);
 });
 
-test('未保存设置时启用自动试听、太鼓和长押结束倒计时', () => {
+test('未保存设置时启用自动试听、太鼓、同押独立音效和长押结束倒计时', () => {
   const fresh = boot();
   fresh.A.bindEvents();
   assert.equal(fresh.controls.autoPreview.checked, true);
   assert.equal(fresh.controls.metroSound.value, 'taiko');
+  assert.equal(fresh.controls.chordSound.checked, true);
+  assert.equal(fresh.A.state.chordSound, true);
   assert.equal(fresh.controls.longHoldCountdown.checked, true);
   assert.ok(!fresh.writes.some(write => write.key === 'metroSound'));
 });
@@ -161,11 +167,10 @@ test('HTML 从首帧使用初代主题和新的控件默认值', () => {
   assert.match(html, /<html[^>]+data-theme="jubeat"/);
   assert.match(html, /data-theme-value="jubeat" aria-pressed="true">初代/);
   assert.match(html, /data-theme-value="default" aria-pressed="false">黑黄/);
-  for (const id of ['autoPreview', 'longHoldCountdown']) {
+  for (const id of ['autoPreview', 'longHoldCountdown', 'chordSound']) {
     assert.match(html, new RegExp(`<input[^>]+id="${id}"[^>]+checked\\b`));
   }
   assert.match(html, /<option value="taiko" selected>太鼓（原版）/);
-  assert.doesNotMatch(html, /\bid="chordSound"/);
 });
 
 /** app-base.js 启动自检：覆盖必需控件缺失。 */
@@ -194,16 +199,20 @@ function baseBoot(absent) {
   return A;
 }
 
-test('启动自检无需同押开关和试听按钮', () => {
+test('旧版分享页缺少同押开关时仍可启动并恢复设置', () => {
   const A = baseBoot(['chordSound']);
   assert.doesNotThrow(() => A.assertEls());
-  assert.ok(!('chordSound' in A.els));
+  assert.equal(A.els.chordSound, null);
   assert.ok(!('sfxAudition' in A.els), 'els 里不应再有 sfxAudition 这个键');
   // OPTIONAL_ELS 不能靠「把已删除的控件加进白名单」来兜底。
   const optional = base.match(/OPTIONAL_ELS\s*=\s*new Set\(\[([\s\S]*?)\]\)/);
   assert.ok(optional, 'app-base.js 必须还定义 OPTIONAL_ELS');
   assert.doesNotMatch(optional[1], /sfxAudition/, 'OPTIONAL_ELS 不应包含 sfxAudition');
-  assert.doesNotMatch(optional[1], /chordSound/);
+  assert.match(optional[1], /chordSound/);
+
+  const h = boot({legacyShare: true, saved: {chordSound: '0'}});
+  h.A.bindEvents();
+  assert.equal(h.A.state.chordSound, false);
 });
 
 test('其它必需控件缺失时启动自检仍然会报错', () => {
@@ -234,6 +243,7 @@ test('壳回数字 / 布尔时恢复设置不得抛错（旧版 saved[key].trim(
       showCombo: flag, showNumbers: flag, numCorner: flag,
       longHoldCountdown: flag, chordSound: flag}});
     assert.doesNotThrow(() => h.A.bindEvents(), `布尔型设置（${flag}）不得抛错`);
+    assert.equal(h.controls.chordSound.checked, flag);
     // 布尔按存储约定折成 "1"/"0"：直接 String(true) 会得到 "true"，「开着」被读成关
     assert.deepEqual(h.calls.setCollapsed, [flag], `布尔 ${flag} 必须折成 ${flag ? '"1"' : '"0"'} 再比较`);
   }
@@ -248,9 +258,23 @@ test('已保存的音色和关闭状态在旧设置版本也保留', () => {
     assert.equal(h.controls.metroSound.value, metroSound);
     assert.equal(h.controls.autoPreview.checked, false);
     assert.equal(h.controls.longHoldCountdown.checked, false);
+    assert.equal(h.controls.chordSound.checked, false);
     assert.ok(!h.writes.some(write => write.key === 'chordSound'));
     assert.ok(!h.writes.some(write => write.key === 'metroSound'));
   }
+});
+
+test('切换同押独立音效会保存设置并更新排程', () => {
+  const h = boot();
+  h.A.bindEvents();
+  for (const checked of [false, true]) {
+    h.controls.chordSound.checked = checked;
+    h.listeners['chordSound:change']();
+    assert.equal(h.A.state.chordSound, checked);
+  }
+  assert.deepEqual(h.writes.filter(write => write.key === 'chordSound'),
+    [{key: 'chordSound', value: '0'}, {key: 'chordSound', value: '1'}]);
+  assert.equal(h.calls.prepareSfx, 2);
 });
 
 test('录制预设和 ABC 试听链接保留各自的启动设置', () => {

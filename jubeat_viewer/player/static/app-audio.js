@@ -1,7 +1,6 @@
 /* jubeat 谱面确认 — 第 2 层 · 音效：合成音 / 真素材（media/se）加载、打点音排程与输出总线 */
 //
-// 按键音经本层音效总线统一输出。点击和太鼓有普通、16 分及更密、同押三档，
-// 拍手三档共用旧版合成音。
+// 按键音经本层音效总线统一输出。太鼓有三个档位，拍手和机台节拍音各有独立的同押音。
 (() => {
   "use strict";
 
@@ -23,23 +22,13 @@
   const SAMPLE_AMP = 1.409;
   const CLAP_CHORD = { name: "clap-chord", amp: 0.70 };
 
-  // 在 60% 音量经下方总线校准，三段采样的 150ms RMS 约为 -17.3 dBFS。
-  const UB_CLAP = { name: "ub-v2-clap", amp: 1.06 };
-  const SAMPLE_PRESETS = new Map([
-    ["ub-v2", {
-      A: UB_CLAP,
-      B: { name: "ub-v2-cha", amp: 0.80 },
-      C: { name: "ub-v2-kak", amp: 0.92 },
-    }],
-    ["cabinet", {
-      normal: { name: "cabinet-tap", amp: 0.95 },
-      chord: { name: "cabinet-chord", amp: 0.95 },
-    }],
+  const CABINET_SAMPLES = {
+    normal: { name: "cabinet-tap", amp: 0.95 },
+    chord: { name: "cabinet-chord", amp: 0.95 },
+  };
+  const BUNDLED_SAMPLES = new Set([
+    CLAP_CHORD.name, ...Object.values(CABINET_SAMPLES).map(({ name }) => name),
   ]);
-
-  const BUNDLED_SAMPLES = new Set(
-    [CLAP_CHORD.name, ...[...SAMPLE_PRESETS.values()].flatMap(voices => Object.values(voices).map(({ name }) => name))],
-  );
 
   // —— 音效总线：整体响度提升 ——
   // 用户反馈「整体比之前小一个档次、要开到 200% 才勉强能用」。
@@ -90,7 +79,7 @@
   // —— 可选：真实音效素材 ——
   // 往仓库根目录的 se/ 里放 don / ka（ogg|mp3|wav|m4a），构建时会复制到
   // site/media/se/。太鼓使用 don（chord 档额外叠 ka）。
-  // 点击和拍手直接使用合成音。
+  // 拍手散打用合成音，同押和机台节拍音使用随应用打包的采样。
   // 前端优先播放真素材，缺失才整档回落到合成音。se/ 不入库。
   const SE_EXT = ["ogg", "mp3", "wav", "m4a"];
   // 发布页列出实际存在的素材，空列表表示直接使用合成音。旧页面仍按扩展名探测。
@@ -156,19 +145,17 @@
     return undefined;
   }
 
-  const samplePreloads = new Map();
-  function prepareSamples(kind, retry = false) {
-    if (samplePreloads.has(kind)) return samplePreloads.get(kind);
-    const voices = SAMPLE_PRESETS.get(kind);
-    const load = (async () => {
+  let cabinetPreload = null;
+  function prepareCabinetSamples(retry = false) {
+    if (cabinetPreload) return cabinetPreload;
+    cabinetPreload = (async () => {
       // 共用既有的解码上限，按顺序载入，优先让主音可试听。
-      for (const { name } of Object.values(voices)) {
+      for (const { name } of Object.values(CABINET_SAMPLES)) {
         seProbe(name, { retry });
         await seLoads.get(name)?.promise;
       }
-    })().finally(() => { samplePreloads.delete(kind); });
-    samplePreloads.set(kind, load);
-    return load;
+    })().finally(() => { cabinetPreload = null; });
+    return cabinetPreload;
   }
 
   /** Preload each group's base sample(s) and unlock the effects clock independently of music. */
@@ -189,7 +176,7 @@
         }).catch(() => {});
       }
       // 只预载所选音色的素材，纯合成音不发起请求。
-      if (SAMPLE_PRESETS.has(kind)) prepareSamples(kind, retry);
+      if (kind === "cabinet") prepareCabinetSamples(retry);
       if (kind === "clap") seProbe(CLAP_CHORD.name, { retry });
       if (kind === "taiko") {
         for (const name of ["don", "ka"]) seProbe(name, { retry });
@@ -240,7 +227,7 @@
    * 真正的设置迁移在 app-wiring.js 完成。
    */
   function normalizedKind(value) {
-    if (value === "abc" || SAMPLE_PRESETS.has(value) || value === "click" || value === "taiko" || value === "clap") return value;
+    if (value === "cabinet" || value === "taiko" || value === "clap") return value;
     return "";
   }
 
@@ -263,30 +250,16 @@
       const t = when != null ? when : audioCtx.currentTime + 0.005;
       const gain = metroGain(SFX_GAIN);
       if (gain <= 0) return;
-      const samplesForKind = SAMPLE_PRESETS.get(kind);
-      if (samplesForKind) {
-        const voice = samplesForKind[variant] ?? samplesForKind.A ?? samplesForKind.normal;
-        const out = dest || sfxBus() || audioCtx.destination;
+      // 试听和排程使用同一个音效总线。
+      const out = dest || sfxBus() || audioCtx.destination;
+      if (kind === "cabinet") {
+        const voice = v === "chord" ? CABINET_SAMPLES.chord : CABINET_SAMPLES.normal;
         if (!playSe(voice.name, t, gain, out, { sampleAmp: voice.amp })) {
-          prepareSamples(kind);
-          if (samplesForKind.A) {
-            const abcVoice = variant === "B" || variant === "C" ? variant : "A";
-            SFX.soundABC?.(audioCtx, t, abcVoice, out, gain * 1.8);
-          } else {
-            SFX.SFX_VOICES?.click?.[v]?.(audioCtx, t, gain, out);
-          }
+          prepareCabinetSamples();
+          SFX.SFX_VOICES?.taiko?.[v]?.(audioCtx, t, gain, out);
         }
         return;
       }
-      if (kind === "abc") {
-        // ABC input gain measured through the shared limiter: about +8 dB
-        // at 60% versus the first audition, with peaks capped at -1.06 dBFS.
-        const voice = variant === "B" || variant === "C" ? variant : "A";
-        SFX.soundABC?.(audioCtx, t, voice, dest || sfxBus() || audioCtx.destination, gain * 1.8);
-        return;
-      }
-      // 试听 / 兼容入口没给 dest 时也走音效总线，否则响度会和排程路径不一致。
-      const out = dest || sfxBus() || audioCtx.destination;
 
       if (kind === "clap" && v === "chord") {
         if (playSe(CLAP_CHORD.name, t, gain, out, { sampleAmp: CLAP_CHORD.amp })) return;
@@ -346,10 +319,9 @@
   /** 素材音色先等试听所需的采样载入。 */
   async function previewSfx(variant = "normal") {
     const kind = els.metroSound.value;
-    const voices = SAMPLE_PRESETS.get(kind);
-    if (voices) {
-      const voice = voices.A ?? voices[variant] ?? voices.normal;
-      await (seLoads.get(voice.name)?.promise || samplePreloads.get(kind));
+    if (kind === "cabinet") {
+      const voice = variant === "chord" ? CABINET_SAMPLES.chord : CABINET_SAMPLES.normal;
+      await (seLoads.get(voice.name)?.promise || cabinetPreload);
       if (els.metroSound.value !== kind) return;
     }
     playSoundVariant(variant);
@@ -361,11 +333,6 @@
    */
   function playHitSound(note, when = null, dest = null, chord = false) {
     if (!els.metroSound.value || !note) return;
-    const kind = normalizedKind(els.metroSound.value);
-    if (kind === "abc" || SAMPLE_PRESETS.get(kind)?.A) {
-      playSoundVariant(note.hitSoundVoice || "A", when, dest);
-      return; // 同押沿用预先分配的音色。
-    }
     const parsed = state._parsed;
     const beat = Number.isFinite(note.beat) ? note.beat
       : parsed && parsed.secToBeat ? parsed.secToBeat(note.t) : NaN;

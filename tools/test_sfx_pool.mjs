@@ -11,15 +11,15 @@ vm.runInNewContext(
 const Sfx = window.JubeatSfx;
 const noise = Sfx.noiseBuffer;
 
-const KINDS = ['click', 'taiko'];
+const KINDS = ['taiko'];
 const VOICE_KINDS = [...KINDS, 'clap'];
 const VARIANTS = ['normal', 'sixteenth', 'chord'];
 const NAMED = [
-  'soundClick', 'soundClick16', 'soundClickChord',
   'soundDon', 'soundKa', 'soundKa16', 'soundTaiko', 'soundTaikoChord',
 ];
 const REMOVED = [
   'soundSixteenthMark', 'soundChord', 'soundNyan',
+  'soundABC', 'soundClick', 'soundClick16', 'soundClickChord',
   'soundClap', 'soundClap16', 'soundClapChord', 'clickBlip', 'clapBurst',
 ];
 
@@ -109,12 +109,12 @@ test('所有音色档位都启动发声节点', () => {
 
 /**
  * SFX_LEVELS 是「结构响度补偿系数」：抵消不同波形（低频长音 vs 高频短噪声）的
- * 固有能量差，让 6 个 voice 实测等响。补偿必须允许较大跨度，故值域放宽到
+ * 固有能量差，让太鼓三个档位等响。补偿必须允许较大跨度，故值域放宽到
  * [0.4,5.0]；这不是用音量区分档位 —— 档位差异仍由音高/时长/重复次数/频谱体现。
  */
-test('点击和太鼓的响度补偿涵盖各档位且值域为 [0.4,5.0]', () => {
+test('太鼓的响度补偿涵盖各档位且值域为 [0.4,5.0]', () => {
   assert.ok(Sfx.SFX_LEVELS && typeof Sfx.SFX_LEVELS === 'object', 'SFX_LEVELS 必须导出');
-  assert.deepEqual(Object.keys(Sfx.SFX_LEVELS).sort(), [...KINDS].sort(), '两组结构');
+  assert.deepEqual(Object.keys(Sfx.SFX_LEVELS).sort(), [...KINDS].sort(), '太鼓结构');
   for (const kind of KINDS) {
     assert.ok(Sfx.SFX_LEVELS[kind] && typeof Sfx.SFX_LEVELS[kind] === 'object', `${kind} 组`);
     assert.deepEqual(Object.keys(Sfx.SFX_LEVELS[kind]).sort(), [...VARIANTS].sort(),
@@ -128,11 +128,11 @@ test('点击和太鼓的响度补偿涵盖各档位且值域为 [0.4,5.0]', () =
   }
 });
 
-test('SFX_LEVELS 必须真的做跨音色补偿（6 值不全相等且 max/min > 1.5）', () => {
+test('太鼓的三档响度补偿系数不全相等且 max/min > 1.5', () => {
   const values = [];
   for (const kind of KINDS) for (const v of VARIANTS) values.push(Sfx.SFX_LEVELS[kind][v]);
   assert.ok(new Set(values).size > 1,
-    '6 个补偿系数不能全部相等（改回全 1.0 会失去等响补偿）');
+    '三个补偿系数不能全部相等（改回全 1.0 会失去等响补偿）');
   const mn = Math.min(...values), mx = Math.max(...values);
   assert.ok(mx / mn > 1.5,
     `补偿系数 max/min=${(mx / mn).toFixed(3)} 必须 > 1.5 —— 不同波形固有能量差约 12dB，需真实跨音色补偿而非档位音量微调`);
@@ -145,10 +145,6 @@ test('旧的跨组签名已移除，soundTaiko / soundKa 仍保留', () => {
   for (const name of NAMED) {
     assert.equal(typeof Sfx[name], 'function', `${name} 必须保留为函数`);
   }
-  // 点击组已恢复：三个具名 voice + 发声核都必须能直接调用
-  assert.equal(typeof Sfx.soundClick, 'function');
-  assert.equal(typeof Sfx.soundClick16, 'function');
-  assert.equal(typeof Sfx.soundClickChord, 'function');
   // ui_smoke.js 依赖 typeof soundTaiko === 'function'
   assert.equal(typeof Sfx.soundTaiko, 'function');
   assert.equal(typeof Sfx.soundKa, 'function');

@@ -37,7 +37,7 @@ function boot(opts = {}) {
     },
     metroSound: {
       value: '',
-      options: [{value: ''}, {value: 'abc'}, {value: 'ub-v2'}, {value: 'clap'}, {value: 'cabinet'}, {value: 'click'}, {value: 'taiko'}],
+      options: [{value: ''}, {value: 'clap'}, {value: 'cabinet'}, {value: 'taiko'}],
       addEventListener(type, fn) {listeners[type] = fn;},
     },
   };
@@ -119,19 +119,19 @@ function boot(opts = {}) {
   return {A, listeners, controls, calls, writes};
 }
 
-test('已移除或非法的音色设置迁移为点击并写回', () => {
-  for (const legacy of ['ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind', 'CLICK']) {
+test('已移除或非法的音色设置迁移为机台节拍音并写回', () => {
+  for (const legacy of ['abc', 'ub-v2', 'click', 'ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind', 'CLICK']) {
     const h = boot({saved: {metroSound: legacy}});
     assert.doesNotThrow(() => h.A.bindEvents(), `${legacy}: 恢复设置不得抛错`);
-    assert.ok(h.writes.some(w => w.key === 'metroSound' && w.value === 'click'),
-      `${legacy}: 必须 store(STORAGE.metroSound, "click") 写回`);
-    assert.equal(h.controls.metroSound.value, 'click',
-      `${legacy}: restoreSelectValue 必须把下拉框落到 click，而不是「关」`);
+    assert.ok(h.writes.some(w => w.key === 'metroSound' && w.value === 'cabinet'),
+      `${legacy}: 必须 将机台节拍音写回设置`);
+    assert.equal(h.controls.metroSound.value, 'cabinet',
+      `${legacy}: 下拉框应选中机台节拍音`);
   }
 });
 
 test('合法的 metroSound 值（含「关」）不需要迁移、不被改写', () => {
-  for (const good of ['', 'abc', 'ub-v2', 'click', 'taiko', 'clap', 'cabinet']) {
+  for (const good of ['', 'taiko', 'clap', 'cabinet']) {
     const h = boot({saved: {metroSound: good}});
     assert.doesNotThrow(() => h.A.bindEvents(), `${good}: 恢复设置不得抛错`);
     assert.ok(!h.writes.some(w => w.key === 'metroSound'),
@@ -150,11 +150,11 @@ test('选择拍手时保存音色并触发试听', () => {
   assert.deepEqual(h.calls.previewSfx, [undefined]);
 });
 
-test('未保存设置时启用自动试听、太鼓、同押独立音效和长押结束倒计时', () => {
+test('未保存设置时启用自动试听、机台节拍音、同押独立音效和长押结束倒计时', () => {
   const fresh = boot();
   fresh.A.bindEvents();
   assert.equal(fresh.controls.autoPreview.checked, true);
-  assert.equal(fresh.controls.metroSound.value, 'taiko');
+  assert.equal(fresh.controls.metroSound.value, 'cabinet');
   assert.equal(fresh.controls.chordSound.checked, true);
   assert.equal(fresh.A.state.chordSound, true);
   assert.equal(fresh.controls.longHoldCountdown.checked, true);
@@ -170,7 +170,8 @@ test('HTML 从首帧使用初代主题和新的控件默认值', () => {
   for (const id of ['autoPreview', 'longHoldCountdown', 'chordSound']) {
     assert.match(html, new RegExp(`<input[^>]+id="${id}"[^>]+checked\\b`));
   }
-  assert.match(html, /<option value="taiko" selected>太鼓（原版）/);
+  assert.match(html, /<option value="cabinet" selected>机台节拍音<\/option>/);
+  assert.match(html, /<option value="taiko">太鼓<\/option>/);
 });
 
 /** app-base.js 启动自检：覆盖必需控件缺失。 */
@@ -251,7 +252,7 @@ test('壳回数字 / 布尔时恢复设置不得抛错（旧版 saved[key].trim(
 
 
 test('已保存的音色和关闭状态在旧设置版本也保留', () => {
-  for (const metroSound of ['', 'click', 'abc']) {
+  for (const metroSound of ['', 'clap', 'cabinet']) {
     const h = boot({saved: {settingsVersion: '8', metroSound,
       autoPreview: '0', chordSound: '0', longHoldCountdown: '0'}});
     h.A.bindEvents();
@@ -277,15 +278,15 @@ test('切换同押独立音效会保存设置并更新排程', () => {
   assert.equal(h.calls.prepareSfx, 2);
 });
 
-test('录制预设和 ABC 试听链接保留各自的启动设置', () => {
+test('录制预设静音，旧 ABC 试听链接使用已保存设置', () => {
   const rec = boot({query: 'rec=1', saved: {autoPreview: '1', metroSound: 'taiko', longHoldCountdown: '1'}});
   rec.A.bindEvents();
   assert.equal(rec.controls.autoPreview.checked, false);
   assert.equal(rec.controls.metroSound.value, '');
   assert.equal(rec.controls.longHoldCountdown.checked, false);
   assert.equal(rec.controls.longHoldCountdown.disabled, true);
-  const abc = boot({query: 'sfx=abc'});
+  const abc = boot({query: 'sfx=abc', saved: {metroSound: 'cabinet'}});
   abc.A.bindEvents();
-  assert.equal(abc.controls.metroSound.value, 'abc');
+  assert.equal(abc.controls.metroSound.value, 'cabinet');
   assert.ok(!abc.writes.some(write => write.key === 'metroSound'));
 });

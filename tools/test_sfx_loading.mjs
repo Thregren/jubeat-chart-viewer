@@ -10,10 +10,10 @@ const source = fs.readFileSync(
   process.env.SFX_SOURCE || new URL('../jubeat_viewer/player/static/app-audio.js', import.meta.url), 'utf8');
 const settle = () => new Promise(setImmediate);
 
-const KINDS = ['click', 'taiko', 'clap'];
+const KINDS = ['taiko', 'clap'];
 const VARIANTS = ['normal', 'sixteenth', 'chord'];
 // 已删除的分组与更早的非法值：normalizedKind 一律返回 ""（静音兜底）。
-const LEGACY_KINDS = ['ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind'];
+const LEGACY_KINDS = ['abc', 'ub-v2', 'click', 'ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind'];
 
 /**
  * v5 harness：只按契约暴露的接口名造桩，不假设具体实现细节。
@@ -85,7 +85,6 @@ function player({online = true, initialContext = true, suspended = false, kind =
   const Sfx = {noiseBuffer: () => ({}), SFX_VOICES, SFX_LEVELS};
   // 具名导出也汇入同一记录：回落无论走 SFX_VOICES 表还是走具名函数都能被观测到。
   const namedMap = {
-    soundClick: ['click', 'normal'], soundClick16: ['click', 'sixteenth'], soundClickChord: ['click', 'chord'],
     soundDon: ['taiko', 'normal'], soundKa: ['taiko', 'normal'], soundKa16: ['taiko', 'sixteenth'],
     soundTaiko: ['taiko', 'normal'], soundTaikoChord: ['taiko', 'chord'],
   };
@@ -476,7 +475,7 @@ test('机台节拍音按批次播放板击，同押开关关闭时使用实录�
   assert.deepEqual(h.requests.map(({url}) => url), [
     'static/cabinet-tap.wav?v=test', 'static/cabinet-chord.wav?v=test',
   ]);
-  h.A.playHitSound({t: .25, beat: .25, hitSoundVoice: 'C'});
+  h.A.playHitSound({t: .25, beat: .25});
   assert.deepEqual(h.started.map(({buffer}) => buffer), [buffers[0], buffers[0]]);
   h.started.length = 0;
 
@@ -505,11 +504,21 @@ test('拍手同押采样未载入时仍使用合成回落', async () => {
   assert.equal(h.started.length, 0);
 });
 
-test('prepareSfx 按组预载：click 是纯合成音不查素材，taiko 预载 don + ka', async () => {
-  const click = player({kind: 'click'});
-  click.A.prepareSfx(); await settle();
-  assert.equal(click.requests.length, 0, 'click 组是纯合成音，不得探测任何素材');
+test('机台采样不可用时各档位回落到太鼓合成音', async () => {
+  const h = player({kind: 'cabinet'});
+  h.respond(() => ({ok: false, status: 404}));
+  h.A.prepareSfx();
+  await settle();
+  for (const variant of VARIANTS) h.A.playSoundVariant(variant);
+  assert.deepEqual(h.voiceCalls.map(({kind, variant}) => [kind, variant]),
+    VARIANTS.map(variant => ['taiko', variant]));
+  assert.equal(h.started.length, 0);
+  assert.deepEqual(h.requests.map(({url}) => url), [
+    'static/cabinet-tap.wav?v=test', 'static/cabinet-chord.wav?v=test',
+  ]);
+});
 
+test('prepareSfx 为太鼓预载 don 和 ka', async () => {
   const taiko = player({kind: 'taiko'});
   taiko.A.prepareSfx(); await settle();
   assert.equal(taiko.A.seState().don, 'sample');

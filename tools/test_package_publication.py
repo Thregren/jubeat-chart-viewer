@@ -64,7 +64,7 @@ class PackagePublicationTests(unittest.TestCase):
         (share / 'manifest.json').write_text(json.dumps({
             'songs': 1, 'pages': [{'page': 'share/a.html', 'image': 'share/images/a.jpg'}],
         }))
-        sample = 'ub-v2-clap.wav'
+        sample = 'cabinet-tap.wav'
         original = pack_web_library.REPO / 'jubeat_viewer/player/static' / sample
         (static / sample).write_bytes(original.read_bytes())
         with patch.object(pack_web_library, 'load_directory', return_value=({'songs': []}, set())):

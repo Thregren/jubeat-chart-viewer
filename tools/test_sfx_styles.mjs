@@ -54,7 +54,7 @@ const code = Object.fromEntries(
 const html = read('index.html');   // HTML 不走 JS 词法器，只做属性级精确匹配
 
 /** 合法音色组。 */
-const LEGAL_KINDS = ['abc', 'ub-v2', 'click', 'taiko', 'clap', 'cabinet'];
+const LEGAL_KINDS = ['taiko', 'clap', 'cabinet'];
 
 /** 只匹配「代码分支」：字符串字面量、函数定义 / 调用、档位比较，不做整词通杀。 */
 const RULES = [
@@ -130,12 +130,7 @@ test('normalizedKind 接受全部支持的音色', () => {
   assert.ok(fn, 'app-audio.js 必须定义 normalizedKind');
   for (const kind of LEGAL_KINDS) {
     const literal = new RegExp(`["']${kind}["']`);
-    if (kind === 'ub-v2' || kind === 'cabinet') {
-      assert.match(fn[1], /SAMPLE_PRESETS\.has\(value\)/);
-      assert.match(src, new RegExp(`\\["${kind}", \\{`));
-    } else {
-      assert.match(fn[1], literal, `normalizedKind 必须接受 ${kind}`);
-    }
+    assert.match(fn[1], literal, `normalizedKind 必须接受 ${kind}`);
   }
 });
 

@@ -4,9 +4,9 @@
  * 单独一个文件是为了能脱离播放器单独测试：用 OfflineAudioContext 渲染，
  * 量一下峰值/RMS 就知道有没有声音（见 tools/sfx-test.html 的用法）。
  *
- * 点击和太鼓各有普通、16 分及更密、同押三档。拍手有散打和同押两个音色。
+ * 太鼓有普通、16 分及更密、同押三档。拍手有散打和同押两个音色。
  *
- * 点击和太鼓以传入的 gain 为幅度基准，先乘该档在 SFX_LEVELS
+ * 太鼓以传入的 gain 为幅度基准，先乘该档在 SFX_LEVELS
  * 里的结构响度补偿系数，多声部（双击 / 齐拍 / 和弦）再按 1/sqrt(n) 缩放每声，
  * 避免叠加变响；各档位绝不靠音量区分。SFX_LEVELS 在函数运行时读取，
  * 离线实测后改表即生效（响度可控、可测）。
@@ -63,14 +63,13 @@
    *
    * 口径：OfflineAudioContext 44100Hz、0.5s、gain=0.252（60% 音量）、前 150ms RMS、
    * 10 个固定种子能量平均；链路为 voice → preGain 2.4 → tanh(drive 1.5, ceiling 0.885)。
-   * 实测结果：6 个合成档全部 ≈ -15.0dB（最大差 < 0.5dB），与素材三档（太鼓 don/ka）
+   * 实测结果：太鼓三个合成档 ≈ -15.0dB（最大差 < 0.5dB），与素材三档（太鼓 don/ka）
    * 对齐；最坏 peak -1.06dB，不削波。
    * 对比改造前：整体 rms150 从 -24dB 提到 -15dB（+9dB），正是解决「要开 200% 才够用」。
    * 复测：deploy-sfx/measure_static_loudness.mjs --solve。
    * voice 运行时读取，改表即生效。
    */
   const SFX_LEVELS = {
-    click:  { normal: 1.284, sixteenth: 2.103, chord: 0.903 },
     taiko:  { normal: 0.720, sixteenth: 3.878, chord: 0.948 },
   };
   const SQRT1_2 = 1 / Math.sqrt(2);   // 双击 / 双音齐发：每声 1/sqrt(2)
@@ -236,49 +235,6 @@
     }
   }
 
-  /**
-   * 点击族核：一个极短起击 + 指数收尾的方波单音，电子「嗒」。
-   * 三档共用这一个声源，靠音高 / 时长 / 发声次数 / 音程派生：
-   *   normal    880Hz 单发 0.08s
-   *   sixteenth 1760Hz 双击（间隔 0.028s），更高更密，密铺里也分得清
-   *   chord     440 + 660Hz（纯五度）双音齐发 0.16s，更厚更低更宽
-   * 方波自带奇次谐波，小喇叭也能听出「嗒」的锐度；不加噪声是为了和太鼓彻底分开。
-   */
-  function clickBlip(ctx, t, g, dest, freq, dur, type) {
-    const out = dest || ctx.destination;
-    const o = ctx.createOscillator();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    const gn = ctx.createGain();
-    gn.gain.setValueAtTime(0.0001, t);
-    gn.gain.linearRampToValueAtTime(g, t + 0.002);       // 2ms 起击：够快才像「点」
-    gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(gn).connect(out);
-    o.start(t);
-    o.stop(t + dur + 0.01);
-  }
-
-  // ---------------------------------------------------------------------------
-  // 6 个 voice（具名导出）。每个先把 gain 乘本档 SFX_LEVELS 系数，
-  // 多声部再按 1/sqrt(n) 拆给每声，然后调用上面的同族核发声。
-  // ---------------------------------------------------------------------------
-
-  /** click ─ 电子方波短音族：三档靠音高 / 时长 / 双音齐发区分。 */
-  function soundClick(ctx, t, gain, dest) {           // normal：880Hz 方波单发 0.08s
-    const g = gain * SFX_LEVELS.click.normal;
-    clickBlip(ctx, t, g, dest, 880, 0.08, "square");
-  }
-  function soundClick16(ctx, t, gain, dest) {         // sixteenth：1760Hz 双击，更高更密
-    const g = gain * SFX_LEVELS.click.sixteenth * SQRT1_2;
-    clickBlip(ctx, t, g, dest, 1760, 0.03, "square");
-    clickBlip(ctx, t + 0.028, g, dest, 1760, 0.03, "square");
-  }
-  function soundClickChord(ctx, t, gain, dest) {      // chord：440+660Hz 双音齐发，更厚更低更长
-    const g = gain * SFX_LEVELS.click.chord * SQRT1_2;
-    clickBlip(ctx, t, g, dest, 440, 0.16, "square");
-    clickBlip(ctx, t, g, dest, 660, 0.16, "square");
-  }
-
   /** taiko ─ 鼓皮 + 边击族：normal 咚 / sixteenth 高频短边击 / chord 咚+咔齐击。 */
   function soundDon(ctx, t, gain, dest) {            // normal：咚（低频鼓皮 + 谐波）
     const g = gain * SFX_LEVELS.taiko.normal;
@@ -304,44 +260,13 @@
   /** 音色与档位对应的合成函数。 */
   const SFX_VOICES = {
     clap:   { normal: soundClap,       sixteenth: soundClap,     chord: soundClapChord },
-    click:  { normal: soundClick,      sixteenth: soundClick16,  chord: soundClickChord },
     taiko:  { normal: soundDon,        sixteenth: soundKa16,     chord: soundTaikoChord },
   };
 
-function soundABC(ctx,t,name,dest=ctx.destination,volume=0.65){
- // B: high tick. C: bright metallic pair with one shared onset.
- // Inharmonic partials distinguish C without a dull bass attack or extra hit.
- if(name==='C'){
-   for(const [frequency,level] of [[1250,0.80],[2970,0.55]]){
-     const o=ctx.createOscillator(),g=ctx.createGain();
-     o.type='sine';o.frequency.setValueAtTime(frequency,t);
-     o.frequency.exponentialRampToValueAtTime(frequency*0.97,t+0.045);
-     g.gain.setValueAtTime(0,t);
-     g.gain.linearRampToValueAtTime(volume*level,t+0.0008);
-     g.gain.exponentialRampToValueAtTime(0.0001,t+0.045);
-     o.connect(g);g.connect(dest);o.start(t);o.stop(t+0.05);
-   }
-   return;
- }
- const settings={
-   A:{frequency:420,type:'triangle',duration:0.075,end:0.82,level:1},
-   B:{frequency:2000,type:'triangle',duration:0.045,end:0.88,level:1},
- };
- const s=settings[name]||settings.A;
- const o=ctx.createOscillator(),g=ctx.createGain();
- o.type=s.type;o.frequency.setValueAtTime(s.frequency,t);
- o.frequency.exponentialRampToValueAtTime(s.frequency*s.end,t+s.duration);
- g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(volume*s.level,t+0.0015);
- g.gain.exponentialRampToValueAtTime(0.0001,t+s.duration);
- o.connect(g);g.connect(dest);o.start(t);o.stop(t+s.duration+0.005);
-}
-
   window.JubeatSfx = {
-    soundABC,
     noiseBuffer,
     SFX_VOICES,
     SFX_LEVELS,
-    soundClick, soundClick16, soundClickChord,
     soundDon, soundKa, soundKa16, soundTaiko, soundTaikoChord,
   };
 })();

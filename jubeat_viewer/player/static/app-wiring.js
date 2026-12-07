@@ -310,14 +310,14 @@
         sortDirection: store(STORAGE.sortDirection),
       };
       els.autoPreview.checked = !recording && (saved.autoPreview == null || textOf(saved.autoPreview) === "1");
-      // 旧分组及其它非法值迁移到「点击」，再恢复下拉框。
-      let metroSound = saved.metroSound == null ? null : textOf(saved.metroSound);
-      if (metroSound != null && !["", "abc", "ub-v2", "click", "taiko", "clap", "cabinet"].includes(metroSound)) {
-        metroSound = "click";
-        store(STORAGE.metroSound, "click");
+      // 已移除的音色和其它非法值迁移到默认音色，保留用户选择的「关」。
+      const defaultMetroSound = "cabinet";
+      let metroSound = saved.metroSound == null ? defaultMetroSound : textOf(saved.metroSound);
+      if (![...els.metroSound.options].some(option => option.value === metroSound)) {
+        metroSound = defaultMetroSound;
+        store(STORAGE.metroSound, metroSound);
       }
-      restoreSelectValue(els.metroSound, recording ? "" : (metroSound ?? "taiko"));
-      if (!recording && QUERY.get("sfx") === "abc") els.metroSound.value = "abc";
+      els.metroSound.value = recording ? "" : metroSound;
       els.metroVolume.value = String(window.JubeatCore.soundEffectVolume(saved.metroVolume));
       state.chordSound = saved.chordSound == null || textOf(saved.chordSound) === "1";
       if (els.chordSound) els.chordSound.checked = state.chordSound;

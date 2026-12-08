@@ -303,14 +303,11 @@
   };
 
   // 按稼働日开始日的版本顺序（jubeat 2008-07 → 音乐魔方 2025-12）
-  const VERSION_ORDER = window.JubeatVersions.order;
+  const VERSION_RANK = new Map(window.JubeatVersions.order.map((version, rank) => [version, rank]));
   const VERSION_LABEL = window.JubeatVersions.labels;
   const DIFF_CLASS = { BSC: "lv-bsc", BAS: "lv-bsc", ADV: "lv-adv", EXT: "lv-ext" };
 
-  function versionRank(v) {
-    const i = VERSION_ORDER.indexOf(v);
-    return i < 0 ? VERSION_ORDER.length : i;
-  }
+  function versionRank(v) { return VERSION_RANK.get(v) ?? VERSION_RANK.size; }
 
   function versionLabel(v) {
     return VERSION_LABEL[v] || v;
@@ -347,14 +344,7 @@
       if (!bsc && (c.code === "BSC" || c.code === "BAS")) bsc = c;
       if ((c.holds || 0) > 0) hasHold = true;
     }
-    const fields = [song.title, song.artist, song.version].filter(Boolean).map(String);
-    meta = {
-      charts,
-      bsc,
-      hasHold,
-      searchFields: fields.map((value) => value.toLowerCase()),
-      searchNorm: fields.map(normalizeSearch),
-    };
+    meta = {charts, bsc, hasHold};
     songMetaCache.set(song, meta);
     return meta;
   }

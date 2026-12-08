@@ -7,7 +7,7 @@
   // —— 更早那层提供的接口 ——
   const { Core, QUERY, els, state, markerCfg, abLoop, fmtTime, drawMarkers, drawDensity,
      newPadVisual, bumpCombo, rebuildVisualState, backend, masterPeak, audioNow,
-     renderMediaTime, seekTo, play, pause } = A;
+     renderMediaTime, seekTo, finishSong } = A;
 
   // —— frame render ——
 
@@ -30,7 +30,7 @@
     // Media interpolation and decoder samples can move backwards across a note.
     // Rebuild instead of leaving the incremental cursor ahead of the music.
     if (chartT < lastAdvancedTime - 1e-6) {
-      rebuildVisualState(chartT);
+      rebuildVisualState(chartT, true);
       lastAdvancedTime = chartT;
       return;
     }
@@ -79,7 +79,10 @@
     if (!markerMode) {
       // Without a marker, light pads shortly before upcoming notes.
       const notes = state.notes;
-      for (let i = Math.max(state.noteCursor, Core.firstAfter(notes, mediaT)); i < notes.length; i++) {
+      // Direct capture frames can skip ahead without advancing the playback cursor.
+      let i = state.noteCursor;
+      if (notes[i]?.t <= mediaT) i = Core.firstAfter(notes, mediaT);
+      for (; i < notes.length; i++) {
         const n = notes[i];
         if (n.t > mediaT + ARM) break;
         state.armed[n.index] = true;
@@ -200,7 +203,7 @@
 
     if (state.notes.length) {
       // 拖动预览时只按位置重建状态（不推进连击、不闪灯），松手 seek 后自然会重建
-      if (state.scrubbing) rebuildVisualState(mediaT);
+      if (state.scrubbing) rebuildVisualState(mediaT, true);
       else advanceNotes(mediaT);
     }
 
@@ -213,14 +216,8 @@
     if (state.playing && !state.scrubbing && abLoop.b != null && mediaT >= abLoop.b) {
       seekTo(abLoop.a);
     } else if (state.playing && !state.scrubbing && (els.audio.ended || mediaT >= (state.duration || 0))) {
-      // 截掉尾部空白之后，音频不会自然 ended，所以在这里按谱面长度收尾
-      if (els.autoLoop.checked && state.song) {
-        seekTo(0);
-        play();
-      } else {
-        pause();
-        seekTo(0);
-      }
+      // The chart can end before the audio reaches its silent tail.
+      finishSong();
     }
   }
 

@@ -37,7 +37,7 @@ function boot(opts = {}) {
     },
     metroSound: {
       value: '',
-      options: [{value: ''}, {value: 'clap'}, {value: 'cabinet'}, {value: 'taiko'}],
+      options: [{value: 'abc'}, {value: ''}, {value: 'clap'}, {value: 'cabinet'}, {value: 'taiko'}],
       addEventListener(type, fn) {listeners[type] = fn;},
     },
   };
@@ -120,7 +120,7 @@ function boot(opts = {}) {
 }
 
 test('已移除或非法的音色设置迁移为机台节拍音并写回', () => {
-  for (const legacy of ['abc', 'ub-v2', 'click', 'ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind', 'CLICK']) {
+  for (const legacy of ['ub-v2', 'click', 'ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind', 'CLICK']) {
     const h = boot({saved: {metroSound: legacy}});
     assert.doesNotThrow(() => h.A.bindEvents(), `${legacy}: 恢复设置不得抛错`);
     assert.ok(h.writes.some(w => w.key === 'metroSound' && w.value === 'cabinet'),
@@ -131,7 +131,7 @@ test('已移除或非法的音色设置迁移为机台节拍音并写回', () =>
 });
 
 test('合法的 metroSound 值（含「关」）不需要迁移、不被改写', () => {
-  for (const good of ['', 'taiko', 'clap', 'cabinet']) {
+  for (const good of ['abc', '', 'taiko', 'clap', 'cabinet']) {
     const h = boot({saved: {metroSound: good}});
     assert.doesNotThrow(() => h.A.bindEvents(), `${good}: 恢复设置不得抛错`);
     assert.ok(!h.writes.some(w => w.key === 'metroSound'),
@@ -278,7 +278,7 @@ test('切换同押独立音效会保存设置并更新排程', () => {
   assert.equal(h.calls.prepareSfx, 2);
 });
 
-test('录制预设静音，旧 ABC 试听链接使用已保存设置', () => {
+test('录制预设静音，ABC 试听链接不覆盖已保存设置', () => {
   const rec = boot({query: 'rec=1', saved: {autoPreview: '1', metroSound: 'taiko', longHoldCountdown: '1'}});
   rec.A.bindEvents();
   assert.equal(rec.controls.autoPreview.checked, false);
@@ -287,6 +287,6 @@ test('录制预设静音，旧 ABC 试听链接使用已保存设置', () => {
   assert.equal(rec.controls.longHoldCountdown.disabled, true);
   const abc = boot({query: 'sfx=abc', saved: {metroSound: 'cabinet'}});
   abc.A.bindEvents();
-  assert.equal(abc.controls.metroSound.value, 'cabinet');
+  assert.equal(abc.controls.metroSound.value, 'abc');
   assert.ok(!abc.writes.some(write => write.key === 'metroSound'));
 });

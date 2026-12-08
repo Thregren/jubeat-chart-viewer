@@ -50,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         "X-Frame-Options": "SAMEORIGIN",
         "Cross-Origin-Opener-Policy": "same-origin",
         "Content-Security-Policy": (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "default-src 'self'; script-src 'self' 'sha256-E1a0tMybjKidAq08P/4fTMFybjTopSlJPcvNgZ9eV10='; style-src 'self'; img-src 'self'; "
             "media-src 'self' blob:; font-src 'self'; connect-src 'self'; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
         ),

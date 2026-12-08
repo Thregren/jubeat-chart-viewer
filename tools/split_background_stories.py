@@ -29,15 +29,18 @@ def story_digest(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()[:20]
 
 
-def read_generation(directory: Path) -> dict[str, bytes]:
-    index = (directory / INDEX).read_bytes()
-    text = index.decode("utf-8")
+def parse_index(text: str) -> tuple[dict, bool]:
     if not text.startswith(INDEX_PREFIX):
         raise ValueError("Invalid background story index")
     mapping, end = json.JSONDecoder().raw_decode(text, len(INDEX_PREFIX))
     if not isinstance(mapping, dict) or text[end:].strip() not in (";", ";\n" + COMPLETE):
         raise ValueError("Invalid background story index")
+    return mapping, text[end:].strip().endswith(COMPLETE)
 
+
+def read_generation(directory: Path) -> dict[str, bytes]:
+    index = (directory / INDEX).read_bytes()
+    mapping, _ = parse_index(index.decode("utf-8"))
     files = {}
     for song_id, digest in mapping.items():
         if not isinstance(digest, str) or not DIGEST.fullmatch(digest):

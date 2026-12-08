@@ -40,6 +40,14 @@ def sha256_file(path) -> str:
     return digest.hexdigest()
 
 
+def marker_atlas_files(atlas):
+    yield atlas['file']
+    if 'playbackSheet' in atlas:
+        yield atlas['playbackSheet']['file']
+        if 'blocks' in atlas['playbackSheet']:
+            yield atlas['playbackSheet']['blocks']
+
+
 def is_hashed(rel) -> bool:
     """这个站点内相对路径是不是内容哈希产物（含 `_hashed` 目录）。"""
     text = str(rel)

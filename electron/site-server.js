@@ -83,7 +83,7 @@ function parseRange(header, size) {
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'sha256-E1a0tMybjKidAq08P/4fTMFybjTopSlJPcvNgZ9eV10='",
   "style-src 'self'",
   "img-src 'self'",
   "media-src 'self' blob:",

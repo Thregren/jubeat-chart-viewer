@@ -26,7 +26,16 @@ try {
       await page.locator('#btnSidebar').click();
       await page.reload();await page.waitForFunction(()=>window.JubeatApp?.state.songs.length===320);
       assert.equal(await sidebar.isVisible(),true,'Desktop starts expanded');
-    }else await page.locator('#btnSidebarOpen').click();
+    }else {
+      assert.equal(await page.locator('#songList img[src]').count(), 0, 'Closed drawer defers thumbnails');
+      await page.locator('#btnSidebarOpen').click();
+    }
+    await page.waitForFunction(() => document.querySelector('#songList img')?.naturalWidth > 0);
+    assert(await page.locator('#songList img[src]').count() < await page.locator('#songList img').count(),
+      'Offscreen rows can mount before their covers are requested');
+    await page.locator('#songList').evaluate(list => { list.scrollTop = 72 * 70; });
+    await page.waitForFunction(() => document.querySelector('#songList [aria-posinset="71"] img')?.naturalWidth > 0);
+    await page.locator('#songList').evaluate(list => { list.scrollTop = 0; });
     assert(await page.locator('#btnMarkerLibrary').isVisible());
     assert(await page.locator('#btnVersionLibrary').isVisible(),'Version choice is available outside the filter panel');
     assert.equal(await page.locator('#levelFilter').isVisible(),false);

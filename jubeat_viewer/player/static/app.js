@@ -55,7 +55,7 @@
     refreshCanvas();
     layoutDensity();
     setSidebarOpen(!isNarrow());   // 窄屏默认收起曲库抽屉
-    loadMarkers();
+    A.firstMarkerReady = loadMarkers(true);
     requestPaint();
     // 打点音排程器（25ms 一次，和渲染帧率解耦）不再常驻：setPlaying() 会在
     // 起播时开、暂停时关，见 sfxTimerSync()。

@@ -62,7 +62,7 @@ class WebAssets(unittest.TestCase):
             for name,alpha in [('MA00',0),('MA01',101),('H400',255)]:
                 image=Image.new('RGBA',(8,8),(20,90,170,alpha));image.putpixel((0,0),(230,10,40,alpha))
                 image.save(directory/f'TM0001_{name}.png');images[name]=image
-            paths=W.optimize_markers(root,dict(designs=[design]));self.assertEqual(len(paths),2)
+            paths=W.optimize_markers(root,dict(designs=[design]));self.assertGreaterEqual(len(paths),2)
             data=json.loads((root/'data/markers.json').read_bytes())
             for channel,atlas in data['designs'][0]['atlases'].items():
                 with Image.open(root/'markers'/atlas['file']) as image:
@@ -71,5 +71,171 @@ class WebAssets(unittest.TestCase):
                         self.assertEqual(image.getpixel((x-1,y)),source.getpixel((0,0)));self.assertEqual(alpha,source.getchannel('A').getextrema()[1]/255)
             retained,_=portable_files(root) if (root/'data/library.json').exists() else (None,None)
             self.assertEqual(W.optimize_markers(root,dict(designs=[design])),paths)
+
+    def test_playback_sheet_keeps_every_used_pixel_and_includes_full_png_in_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / 'markers/test'
+            folder.mkdir(parents=True)
+            design = dict(id='test', dir='test', prefix='T', ma=24, h={'4': 1})
+            for i, key in enumerate([f'MA{j:02}' for j in range(24)] + ['H400']):
+                image = Image.new('RGBA', (12, 12), (33, i, 98, 0))
+                image.putpixel((1, 1), (i, 90, 50, 255))
+                image.save(folder / f'T_{key}.png')
+            manifest = dict(designs=[design])
+            paths = W.optimize_markers(root, manifest)
+            def atlas():
+                return json.loads((root/'data/markers.json').read_bytes())['designs'][0]['atlases']['MA']
+            full = atlas()
+            short = full['playbackSheet']
+            self.assertLess(short['height'], full['height'])
+            with Image.open(root/'markers'/full['file']) as original, Image.open(root/'markers'/short['file']) as compact:
+                self.assertEqual(compact.convert('RGBA').tobytes(), original.crop((0,0,full['width'],short['height'])).tobytes())
+            (root/'data/library.json').write_bytes(W.encode(dict(format='jubeat-directory-v1',songs=[])))
+            retained, _ = portable_files(root)
+            self.assertTrue({'markers/'+f for f in paths} <= retained)
+            (root/'markers'/short['file']).unlink()
+            self.assertEqual(W.optimize_markers(root, manifest), paths)
+            self.assertTrue((root/'markers'/short['file']).is_file())
+            manifest['hit_window_units'] = {'early': -75}
+            W.optimize_markers(root, manifest)
+            self.assertLess(atlas()['playbackSheet']['height'], short['height'])
+
+    def test_only_large_installed_indexes_are_preloaded_on_the_web(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root/'data/versions'
+            folder.mkdir(parents=True)
+            parts = []
+            for i in range(14):
+                data = W.encode(dict(songs=[], padding='x' * (150 if i == 0 else 33000+i)))
+                canonical = folder/f'v{i}.json'
+                canonical.write_bytes(data)
+                alias = folder/f'v{i}.{hashlib.sha256(data).hexdigest()[:20]}.json'
+                alias.write_bytes(data)
+                parts.append(alias.relative_to(root).as_posix())
+            manifest = dict(songs=[], versionIndexes=parts)
+            (root/'data/library.json').write_bytes(W.encode(manifest))
+            (root/'index.html').write_text('<head>\n</head>')
+            W.hash_frontend(root)
+            W.hash_frontend(root)
+            html = (root/'index.html').read_text()
+            self.assertEqual(html.count('data-version-preload'), 12)
+            for path in parts[2:]:
+                self.assertIn(path, html)
+            self.assertNotIn(parts[0], html)
+            self.assertNotIn(parts[1], html)
+            _, portable = portable_files(root)
+            self.assertNotIn(b'data-version-preload', portable['index.html'])
+
+    def test_early_marker_uses_trusted_source_and_survives_a_repeat_build(self):
+        helper = Path(__file__).resolve().parents[1]/'jubeat_viewer/player/static/marker-preload.js'
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/'static').mkdir()
+            (root/'data').mkdir()
+            dest = root/'static/marker-preload.js'
+            dest.write_bytes(helper.read_bytes())
+            atlases = {k: {'file': k+'.webp', 'blocks': k+'.bin'} for k in ('MA', 'H4')}
+            (root/'data/markers.json').write_bytes(W.encode({'designs': [{'id':'tm0004', 'h':{'4':16}, 'atlases':atlases}]}))
+            (root/'index.html').write_text('<head>\n</head>')
+            W.hash_frontend(root)
+            first = (root/'index.html').read_text()
+            self.assertIn('<script data-marker-start>'+helper.read_text().strip()+'</script>', first)
+            W.hash_frontend(root)
+            self.assertEqual((root/'index.html').read_text(), first)
+            dest.write_text('window.customMarker = true;')
+            W.hash_frontend(root)
+            self.assertNotIn('data-marker-start', (root/'index.html').read_text())
+
+    def test_bundle_keeps_script_order_and_leaves_custom_markup_alone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/'static').mkdir()
+            for name in ('first', 'second'):
+                (root/f'static/{name}.js').write_text(f'(() => {name}())()')
+            start = '<!-- player-controls -->'
+            end = '<!-- /player-controls -->'
+            tag = '<script src="static/{name}.js?v=1"></script>'
+            tags = tag.format(name='first') + '\n' + tag.format(name='second')
+            html = start + tags + end
+            self.assertEqual(W.bundle_player_controls(root, html, '1'),
+                             '<script src="static/player-controls.js?v=1"></script>')
+            self.assertEqual((root/'static/player-controls.js').read_text(), '(() => first())();\n(() => second())()')
+            for custom in (tags.replace('<script ', '<script defer ', 1), tags + '<template></template>'):
+                html = start + custom + end
+                self.assertEqual(W.bundle_player_controls(root, html, '1'), html)
+
+    def test_story_availability_matches_the_generation_and_survives_portable_export(self):
+        from split_background_stories import INDEX, INDEX_PREFIX, COMPLETE
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/'static').mkdir()
+            (root/'data').mkdir()
+            (root/'data/library.json').write_bytes(W.encode(dict(songs=[])))
+            index = root/'static'/INDEX
+            keys = {'arcade_123': '0'*20, '音乐魔方/C001': '1'*20}
+            entry = '<head>\n</head><template id="story-index"><script src="static/'+INDEX+'?v=1"></script></template>'
+            for complete in (True, False):
+                (root/'index.html').write_text(entry)
+                index.write_text(INDEX_PREFIX + json.dumps(keys) + ';\n' + (COMPLETE if complete else ''))
+                W.hash_frontend(root)
+                html = (root/'index.html').read_text()
+                W.hash_frontend(root)
+                self.assertEqual((root/'index.html').read_text(), html)
+                self.assertEqual(html.count('data-story-keys'), 1)
+                self.assertEqual('data-complete' in html, complete)
+                self.assertEqual(json.loads((root/'static/background-story-keys.json').read_bytes()), list(keys))
+                files, replacements = portable_files(root)
+                self.assertIn('static/background-story-keys.json', files)
+                self.assertIn(f'href="static/background-story-keys.json?v={W.app_version()}"'.encode(), replacements['index.html'])
+
+    def test_marker_block_round_trip(self):
+        import gzip
+        import subprocess
+        import struct
+        from marker_blocks import pack_sheet
+        runtime = Path(__file__).resolve().parents[1]/'jubeat_viewer/player/static/runtime.js'
+        program = """
+            const fs = require('node:fs');
+            const runtime = require(process.argv[1]);
+            const bytes = Uint8Array.from(fs.readFileSync(0));
+            process.stdout.write(Buffer.from(runtime.unpackMarkerBlocks(bytes.buffer, +process.argv[2], +process.argv[3])));
+        """
+        images = []
+        for width, height in [(1, 1), (8, 5), (15, 13)]:
+            image = Image.new('RGBA', (width, height))
+            image.putdata([((i*13)%256, i%4, (i*37)%256, (i%7)*42) for i in range(width*height)])
+            images.append(image)
+
+        # Three aligned blocks cover both alpha ramps and escaped literal 4/8 palettes.
+        image = Image.new('RGBA', (14, 6))
+        ramp_rgb = [(10, 30, 81), (31, 9, 81), (17, 23, 81), (24, 16, 81)]
+        groups = [(ramp_rgb, [203, 5, 174, 146, 118, 89, 61, 33]),
+                  (ramp_rgb, [10, 35, 15, 20, 25, 30, 0, 255]),
+                  ([(0, 9, 4), (5, 3, 1), (10, 10, 19), (15, 23, 20)],
+                   [15, 17, 33, 61, 99, 148, 180, 200])]
+        for block, (colors, alpha) in enumerate(groups):
+            for i in range(16):
+                image.putpixel((2 + 4*block + i%4, 2 + i//4), (*colors[i%4], alpha[i%8]))
+        images.append(image)
+        for image in images:
+            width, height = image.size
+            packed = gzip.decompress(pack_sheet(image))
+            if image is images[-1]:
+                # First data row is padding. Skip its four blocks and the left padding block.
+                self.assertEqual(packed[33:36], bytes([0x37, 0x37, 0x48]))
+            result = subprocess.run(['node', '-e', program, str(runtime), str(width), str(height)],
+                                    input=packed, capture_output=True, check=True)
+            self.assertEqual(result.stdout, image.tobytes())
+
+        # In cached JBP1 sheets, palettes of size 4/8 still hold literal entries.
+        header = struct.pack('<4s6I', b'JBP1', 2, 2, 4, 8, 4, 6)
+        palettes = bytes(range(12)) + bytes(range(90, 98))
+        packed = header + bytes([0x37]) + palettes + bytes([0xff]) * 10
+        result = subprocess.run(['node', '-e', program, str(runtime), '2', '2'],
+                                input=packed, capture_output=True, check=True)
+        self.assertEqual(result.stdout, bytes([3, 7, 11, 97]) * 4)
 
 if __name__=='__main__':unittest.main()

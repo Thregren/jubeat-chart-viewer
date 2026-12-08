@@ -5,6 +5,7 @@ const {attach}=createRequire(import.meta.url)('../jubeat_viewer/player/static/li
 function fixture(options={}) {
  const img=new EventTarget(),requests=[],pending=new Map(),classes=new Set();let tick=0,id=0;
  Object.assign(img,{isConnected:true,naturalWidth:0,hidden:false,parentElement:{classList:{toggle(k,on){on?classes.add(k):classes.delete(k);}}}});
+ img.removeAttribute = key => { if (key === 'src') requests.push(null); };
  Object.defineProperty(img,'src',{set(url){requests.push(url);}});
  const controller=attach(img,{source:'thumb.png',fallback:'cover.png',now:()=>tick,
   setTimer(fn){pending.set(++id,fn);return id;},clearTimer(id){pending.delete(id);},...options});
@@ -32,4 +33,16 @@ test('hidden lists do not start requests and restart deferred retries after retu
 });
 test('lazy marker thumbnails switch to eager loading for a hidden fallback',()=>{
  const f=fixture({lazy:true});f.controller.start();assert.equal(f.img.loading,'lazy');f.error();assert.equal(f.img.loading,'eager');f.load();assert(!f.img.hidden);
+});
+
+test('disposing a pending row clears its image request and leaves loaded images alone', () => {
+  const pending = fixture();
+  pending.controller.start();
+  pending.controller.dispose();
+  assert.deepEqual(pending.requests, ['thumb.png', null]);
+  const loaded = fixture();
+  loaded.controller.start();
+  loaded.load();
+  loaded.controller.dispose();
+  assert.deepEqual(loaded.requests, ['thumb.png']);
 });

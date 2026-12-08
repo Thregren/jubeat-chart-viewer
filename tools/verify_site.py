@@ -32,7 +32,7 @@ PLAYER_DIR = REPO / "jubeat_viewer" / "player"
 sys.path.insert(0, str(PLAYER_DIR))
 
 import markers as markers_mod  # noqa: E402
-from asset_hash import canonical_version_index, is_hashed  # noqa: E402
+from asset_hash import marker_atlas_files, canonical_version_index, is_hashed  # noqa: E402
 import version as version_mod  # noqa: E402
 
 PASS, FAIL, WARN = "\033[32m✓\033[0m", "\033[31m✗\033[0m", "\033[33m!\033[0m"
@@ -235,8 +235,9 @@ def main() -> int:
                 if not (out / "markers" / rel).is_file():
                     missing.append(rel)
             for atlas in design.get('atlases',{}).values():
-                relative='markers/'+atlas['file'];want.add(relative)
-                r.check('marker 图集 '+relative,(out/relative).is_file())
+                for name in marker_atlas_files(atlas):
+                    relative='markers/'+name;want.add(relative)
+                    r.check('marker 图集 '+relative,(out/relative).is_file())
         r.check("marker 设计数量", len(designs) >= args.min_markers, f"{len(designs)} 套")
         r.check("marker 贴图齐全", not missing,
                 f"缺 {len(missing)}/{total} 张，例如 {missing[:2]}")

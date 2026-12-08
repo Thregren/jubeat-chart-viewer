@@ -19,7 +19,7 @@ const NAMED = [
 ];
 const REMOVED = [
   'soundSixteenthMark', 'soundChord', 'soundNyan',
-  'soundABC', 'soundClick', 'soundClick16', 'soundClickChord',
+  'soundClick', 'soundClick16', 'soundClickChord',
   'soundClap', 'soundClap16', 'soundClapChord', 'clickBlip', 'clapBurst',
 ];
 

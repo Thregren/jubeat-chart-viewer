@@ -117,7 +117,7 @@ function jubeat_security_headers(): void
     }
     $https = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
         || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443;
-    $csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+    $csp = "default-src 'self'; script-src 'self' 'sha256-E1a0tMybjKidAq08P/4fTMFybjTopSlJPcvNgZ9eV10='; style-src 'self'; img-src 'self'; "
         . "media-src 'self' blob:; font-src 'self'; connect-src 'self'; "
         . "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'";
     if ($https) {

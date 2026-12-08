@@ -64,7 +64,7 @@ def build_share_pages(library, out, base_url='https://ub.thregren.world/', versi
     viewer = template.read_text(encoding='utf-8')
     if 'id="app"' not in viewer or 'id="panel"' not in viewer:
         raise ValueError('分享模板必须是完整查看器入口')
-    viewer = re.sub(r'((?:src|href)=["\'])(static/|data/library\.json)', lambda m: m[1] + html.escape(base_url, quote=True) + m[2], viewer)
+    viewer = re.sub(r'((?:src|href)=["\'])(static/|data/versions/|data/library\.json)', lambda m: m[1] + html.escape(base_url, quote=True) + m[2], viewer)
     records, seen = [], {}
     try:
         from PIL import Image, ImageOps
@@ -146,7 +146,7 @@ def build_share_pages(library, out, base_url='https://ub.thregren.world/', versi
 '''.format(app_version=e(version), base=e(base_url), title=e(title), description=e(description), id=e(identity), url=e(page_url), image=e(image_url), image_type=e(image_type), size=size)
         content = re.sub(r'<title>.*?</title>', lambda _: '<title>' + e(title) + ' · 谱面确认</title>', viewer, count=1, flags=re.S)
         content = content.replace('</head>', metadata + '</head>', 1)
-        content = re.sub(r'<img id="cover"[^>]*>', lambda _: '<img id="cover" class="on" src="' + e(image_url) + '" alt="' + e(title + ' 专辑封面') + '" />', content, count=1)
+        content = re.sub(r'<img id="cover"[^>]*>', lambda _: '<img id="cover" class="on" fetchpriority="low" src="' + e(image_url) + '" alt="' + e(title + ' 专辑封面') + '" />', content, count=1)
         for tag, identifier, value in [('h2', 'npTitle', title), ('div', 'npArtist', artist)]:
             content = re.sub(r'(<'+tag+r'[^>]*id="'+identifier+r'"[^>]*>).*?(</'+tag+'>)', lambda m: m[1] + e(value) + m[2], content, count=1, flags=re.S)
         emit(page, content.encode('utf-8'))

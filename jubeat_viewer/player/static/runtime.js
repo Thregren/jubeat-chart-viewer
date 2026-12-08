@@ -194,6 +194,83 @@
     if (!width || !height || width>4096 || height>4096 || width*height>4*1024*1024) throw Error('Marker 图片超过像素预算');
     return {width,height};
   }
+  // The builder emits a single lossless VP8L image without metadata or animation.
+  function losslessWebpSize(bytes) {
+    const v = new DataView(bytes);
+    if (v.byteLength < 25 || v.getUint32(0) !== 0x52494646 || v.getUint32(8) !== 0x57454250
+        || v.getUint32(12) !== 0x5650384c || v.getUint32(4, true) !== v.byteLength - 8
+        || v.getUint8(20) !== 0x2f) throw Error('无效 marker WebP');
+    const size = v.getUint32(16, true), bits = v.getUint32(21, true);
+    if (size < 5 || size + (size % 2) !== v.byteLength - 20 || bits >>> 29) throw Error('无效 marker WebP');
+    const width = (bits & 0x3fff) + 1, height = ((bits >>> 14) & 0x3fff) + 1;
+    if (width > 4096 || height > 4096 || width * height > 4*1024*1024) throw Error('Marker 图片超过像素预算');
+    return {width, height};
+  }
+  // Each 4×4 block has separate RGB and alpha palettes. JBP1 stores all entries.
+  // JBP2 reserves counts of 4 colors and 8 opacities for exact endpoint interpolation.
+  function unpackMarkerBlocks(buffer, width, height) {
+    const invalid = () => { throw Error('无效 Marker 色表图集'); };
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+        || width > 4096 || height > 4096 || width * height > 1024 * 1024 || buffer.byteLength < 28) invalid();
+    const header = new DataView(buffer), bytes = new Uint8Array(buffer);
+    const format = header.getUint32(0);
+    const interpolated = format === 0x4a425032; // JBP2
+    if ((!interpolated && format !== 0x4a425031) || header.getUint32(4,true) !== width || header.getUint32(8,true) !== height) invalid();
+    const rgbSize = header.getUint32(12,true), alphaSize = header.getUint32(16,true);
+    const rgbBytes = header.getUint32(20,true), alphaBytes = header.getUint32(24,true);
+    const columns = Math.ceil((width+2)/4), rows = Math.ceil((height+2)/4);
+    // The header is followed by block counts, planar RGB, alpha, and two index streams.
+    const red = 28 + columns*rows, alpha = red + 3*rgbSize, indices = alpha + alphaSize;
+    const alphaIndices = indices + rgbBytes;
+    if (alphaIndices + alphaBytes !== bytes.length) invalid();
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    let rgbOffset = 0, alphaOffset = 0, rgbIndex = indices, alphaIndex = alphaIndices, block = 28;
+    // A one-entry palette consumes no index bits. Sixteen indices occupy 2 × bits bytes.
+    const bitsFor = n => 32 - Math.clz32(n - 1);
+    function entry(start, bits, pixel) {
+      const bit = pixel * bits, pos = start + (bit >>> 3);
+      return ((bytes[pos] | bytes[pos+1] << 8) >>> (bit & 7)) & ((1 << bits)-1);
+    }
+    // Reuse the decoded palette across all sixteen pixels in this block.
+    const palette = new Uint8Array(16 * 3), opacityTable = new Uint8Array(16);
+    for (let y=-2; y<height; y+=4) {
+      for (let x=-2; x<width; x+=4) {
+        const sizes=bytes[block++], colors=(sizes >>> 4)+1, alphas=(sizes & 15)+1;
+        const rb=bitsFor(colors), ab=bitsFor(alphas);
+        const colorPair = interpolated && colors === 4, alphaPair = interpolated && alphas === 8;
+        const rgbEntries = colorPair ? 2 : colors, alphaEntries = alphaPair ? 2 : alphas;
+        if (rgbOffset+rgbEntries>rgbSize || alphaOffset+alphaEntries>alphaSize || rgbIndex+2*rb>alphaIndices || alphaIndex+2*ab>bytes.length) invalid();
+        for (let channel = 0; channel < 3; channel++) {
+          const start = red + rgbOffset + channel * rgbSize;
+          for (let i = 0; i < rgbEntries; i++) palette[i*3+channel] = bytes[start+i];
+          if (colorPair) {
+            const low = bytes[start], high = bytes[start+1];
+            palette[6+channel] = (2*low+high)/3;
+            palette[9+channel] = (low+2*high)/3;
+          }
+        }
+        for (let i = 0; i < alphaEntries; i++) opacityTable[i] = bytes[alpha+alphaOffset+i];
+        if (alphaPair) {
+          const a = opacityTable[0], b = opacityTable[1], steps = a > b ? 7 : 5;
+          for (let i = 1; i < steps; i++) opacityTable[i+1] = ((steps-i)*a+i*b)/steps;
+          if (steps === 5) { opacityTable[6] = 0; opacityTable[7] = 255; }
+        }
+        for (let i=0; i<16; i++) {
+          const px=x+(i & 3), py=y+(i >>> 2);
+          if (px<0 || py<0 || px>=width || py>=height) continue;
+          const color=entry(rgbIndex,rb,i), opacity=entry(alphaIndex,ab,i);
+          if (color>=colors || opacity>=alphas) invalid();
+          const dst=(py*width+px)*4, src=color*3;
+          pixels[dst]=palette[src]; pixels[dst+1]=palette[src+1]; pixels[dst+2]=palette[src+2];
+          pixels[dst+3]=opacityTable[opacity];
+        }
+        rgbOffset+=rgbEntries; alphaOffset+=alphaEntries; rgbIndex+=2*rb; alphaIndex+=2*ab;
+      }
+    }
+    if (rgbOffset!==rgbSize || alphaOffset!==alphaSize || rgbIndex!==alphaIndices || alphaIndex!==bytes.length) invalid();
+    return pixels;
+  }
+
   function validateMarkers(data) {
     if(!object(data) || !Array.isArray(data.designs) || data.designs.length>128)throw Error('无效 marker 清单');
     const seen=new Set();
@@ -216,6 +293,15 @@
             ||!Number.isInteger(atlas.width)||!Number.isInteger(atlas.height)||atlas.width<1||atlas.height<1
             ||atlas.width>4096||atlas.height>4096||atlas.width*atlas.height>4*1024*1024
             ||!Array.isArray(atlas.rects)||atlas.rects.length!==count)throw Error('无效 marker 图集');
+        const alternate = atlas.playbackSheet;
+        if (alternate != null && (!object(alternate) || !safePath(alternate.file)
+            || !alternate.file.startsWith(design.dir + '/') || alternate.file === atlas.file || !/\.(png|webp)$/.test(alternate.file)
+            || !Number.isInteger(alternate.height) || alternate.height < 1 || alternate.height > atlas.height
+            || (channel !== 'MA' && alternate.height !== atlas.height)))
+          throw Error('无效 marker 播放图集');
+        if (alternate?.blocks != null && (!safePath(alternate.blocks) || !alternate.blocks.startsWith(design.dir + '/')
+            || !alternate.blocks.endsWith('.bin') || atlas.width * alternate.height > 1024*1024))
+          throw Error('无效 marker 色表路径');
         let pixels=0;
         for(const rect of atlas.rects) {
           if(!Array.isArray(rect)||rect.length!==5||!rect.every(Number.isFinite)
@@ -308,5 +394,5 @@
     const index = Math.min(curve.length - 2, Math.floor(position));
     return Math.min(timing.hitFrame, Math.round(curve[index] + (curve[index + 1] - curve[index]) * (position - index)));
   }
-  return { CanvasCache, ByteBudget, pngSize, validateMarkers, markerRate, markerTiming, markerApproachFrame, RequestScope, AudioSession, readBytes, readJSON, validateLibrary, validateChart, safePath, Semaphore };
+  return { CanvasCache, ByteBudget, pngSize, losslessWebpSize, unpackMarkerBlocks, validateMarkers, markerRate, markerTiming, markerApproachFrame, RequestScope, AudioSession, readBytes, readJSON, validateLibrary, validateChart, safePath, Semaphore };
 });

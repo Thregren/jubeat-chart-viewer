@@ -22,7 +22,9 @@ test('rapid Marker changes discard skipped queue entries and can reload the same
     fetch:async url=>{requested.push(url);return {ok:true};}});
   A.selectMarker('a');
   A.selectMarker('b');
+  assert.equal(A.firstMarkerPending(), true);
   await new Promise(setImmediate);
+  assert.equal(A.firstMarkerPending(), false);
   assert.equal(A.markerCfg.design.id,'b');
   assert.equal(requested.filter(url=>url.startsWith('markers/a/')).length,0);
   assert.equal([...A.markerCfg.images.keys()].filter(url=>url.startsWith('markers/a/')).length,0,
@@ -59,6 +61,7 @@ test('abandoned in-flight Marker requests release download slots while the visib
   A.selectMarker('visible');await turn();
   const visibleFrames=[...A.markerCfg.images.values()];
   A.selectMarker('slow');await turn();
+  assert.equal(A.firstMarkerPending(), false, 'the current design can keep playing');
   assert.equal(pending.size,6,'all download slots are occupied by the slow selection');
   assert.equal(A.markerCfg.design.id,'visible');
   A.selectMarker('latest');await turn();
@@ -160,7 +163,7 @@ test('releasing an atlas during a crop closes the bitmap and skips remaining cro
   const h = atlasFixture({
     recording: true,
     createImageBitmap: (_input, ...rect) => {
-      if (!rect.length) return Promise.resolve({width:6,height:2,close(){closed.push('sheet');}});
+      if (rect.length < 4) return Promise.resolve({width:6,height:2,close(){closed.push('sheet');}});
       cropCalls++;
       return new Promise(resolve => { resolveCrop = resolve; });
     },
@@ -184,8 +187,9 @@ test('an atlas releases its sheet after cropping and keeps its frames ready for 
   const h = atlasFixture({
     recording: true,
     async createImageBitmap(_input, ...rect) {
-      const name = rect.length ? `frame-${sequence++}` : 'sheet';
-      return { name, width: rect.length ? 2 : 6, height: 2, close() { closed.push(name); } };
+      const cropped = rect.length >= 4;
+      const name = cropped ? `frame-${sequence++}` : 'sheet';
+      return { name, width: cropped ? 2 : 6, height: 2, close() { closed.push(name); } };
     },
   });
   const {A,design} = h;
@@ -208,7 +212,7 @@ test('playback decodes a compact atlas once and uses source rectangles', async (
   let calls = 0, closed = 0;
   const sheet = {width:6,height:2,close(){closed++;}};
   const h = atlasFixture({async createImageBitmap(_input, ...rect) {
-    assert.deepEqual(rect, []);
+    assert(rect.length < 4, 'compact atlas must decode without a crop rectangle');
     calls++;
     return sheet;
   }});
@@ -261,4 +265,52 @@ test('native atlas decode reuses fetched bytes, revokes object URLs and handles 
     assert.equal(native.onerror,null);
     assert.equal(h.canvasCrops(),0);
   }
+});
+
+test('a failed playback WebP retries the full PNG before activating the first Marker', async () => {
+  const h = atlasFixture({createImageBitmap: async () => ({width: 6, height: 2, close(){}})});
+  const atlas = h.design.atlases.MA;
+  atlas.playbackSheet = {file: 'atlas/first.webp', height: 2};
+  await h.A.loadMarkers();
+  await turn();
+  assert(h.A.firstMarkerPending());
+  assert(h.requests.includes('markers/atlas/first.webp'));
+  assert(!h.requests.includes(atlasPath));
+  const retry = [...h.timers.values()].find(timer => timer.ms === 400);
+  assert(retry);
+  retry.fn();
+  await h.A.firstMarkerReady;
+  assert(h.requests.includes(atlasPath));
+  assert.equal(h.A.markerCfg.design, h.design);
+  assert(!h.A.firstMarkerPending());
+  for (let i = 0; i < h.design.ma; i++) {
+    const m = h.A.markerPrimitives;
+    assert(m.ready(m.frameImage(m.frameUrl(h.design, 'MA', i))));
+  }
+});
+
+test('early default Marker fetches follow the script base and respect saved or native choices', () => {
+  const helper = fs.readFileSync(new URL('../jubeat_viewer/player/static/marker-preload.js', import.meta.url), 'utf8');
+  function links(saved, extra = {}, search = '') {
+    const result = [];
+    const script = {src:'https://example.test/viewer/static/marker-preload.js',dataset:{design:'tm0004',sheets:'skin/ma.webp skin/h4.webp',blocks:'skin/ma.bin skin/h4.bin'}};
+    const document = {currentScript:script,createElement:()=>({}),head:{appendChild:link=>result.push(link)}};
+    const scope = {window:extra,document,location:{origin:'https://example.test',search},
+      URL,URLSearchParams,localStorage:{getItem:()=>saved}};
+    document.currentScript = {previousElementSibling:script};
+    vm.runInNewContext(helper,scope);
+    document.currentScript = script;
+    vm.runInNewContext(helper,scope);
+    return result;
+  }
+  const expected = ['ma','h4'].map(channel=>({rel:'preload',as:'fetch',...(channel==='ma'?{fetchPriority:'low'}:{}),crossOrigin:'anonymous',
+    href:'https://example.test/viewer/markers/skin/'+channel+'.webp'}));
+  assert.deepEqual(links(null), expected);
+  assert.deepEqual(links('tm0004'), expected);
+  assert.deepEqual(links(null,{DecompressionStream,createImageBitmap(){}}).map(link=>link.href),
+    ['https://example.test/viewer/markers/skin/ma.bin','https://example.test/viewer/markers/skin/h4.bin']);
+  assert.deepEqual(links('other'), []);
+  assert.deepEqual(links(null, {JubeatPreferences:{}}), []);
+  assert.deepEqual(links(null, {JubeatApp:{markerCfg:{loaded:true}}}), []);
+  assert.deepEqual(links(null, {}, '?rec=1'), []);
 });

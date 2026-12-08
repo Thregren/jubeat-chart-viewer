@@ -24,7 +24,20 @@ test('default browser recovery timers preserve the global receiver',()=>{
   if(pending.size!==0)throw Error('recovery timer not cancelled');
  `,context);
 });
-function timers(){const pending=new Map();let id=0;return{pending,setTimeout(fn){pending.set(++id,fn);return id},clearTimeout(id){pending.delete(id)},run(){const jobs=[...pending.values()];pending.clear();jobs.forEach(fn=>fn())}};}
+function timers() {
+  const pending = new Map();
+  let id = 0;
+  return {
+    pending,
+    setTimeout(fn, delay) { pending.set(++id, {fn, delay}); return id; },
+    clearTimeout(id) { pending.delete(id); },
+    run(delay) {
+      for (const [id, job] of [...pending]) {
+        if ((delay === undefined || delay === job.delay) && pending.delete(id)) job.fn();
+      }
+    },
+  };
+}
 function player({protocol="",nativeFallback=false,query="",userAgent="",fetchAudio}={}){
  const time=timers(),plays=[],sessions=[],toasts=[],rebuilt=[];let fetches=0,now=1000;
  const perf={now:()=>now};
@@ -188,7 +201,7 @@ test('actual player cancels old recovery across song change, pause and seek',asy
  for(const action of ['song','pause','seek']){
   const h=player();Object.assign(h.A.backend,{mode:'webaudio',url:'old.ogg',buf:{duration:200},anchorPos:42});h.A.state.playing=true;h.ctx.state='suspended';h.A.keepAudioAlive();assert.equal(h.time.pending.size,1);
   // Also invoke the old callback after cancellation to prove it has a generation guard.
-  const old=[...h.time.pending.values()][0];
+  const old=[...h.time.pending.values()][0].fn;
   if(action==='song'){h.A.stopBufferSource();Object.assign(h.A.backend,{url:'new.ogg',buf:{duration:200},anchorPos:0});h.A.state.song={id:'new'};}
   if(action==='pause')h.A.pause();
   if(action==='seek'){h.A.state.playing=false;h.A.seekTo(8);}
@@ -561,6 +574,54 @@ test('HTTPS Ogg buffers past the first page and enables play before the meter fa
   end = 10;
   h.audio.emit('progress');
   assert.equal(h.A.els.btnPlay.disabled, false);
+});
+
+test('buffer growth enables play between progress events and old probes cannot enable a new song', async () => {
+  const h = player({protocol: 'https:'});
+  h.audio.canPlayType = () => 'probably';
+  h.A.bindLoadEvents();
+  await h.A.prepareBuffer('one.ogg');
+  Object.assign(h.audio, {duration: 100, readyState: 3});
+  let end = 3;
+  h.audio.buffered = {length: 2, start: i => i ? 90 : 0, end: i => i ? 100 : end};
+  h.audio.emit('loadedmetadata');
+  h.audio.emit('canplay');
+  h.time.run(64);
+  assert.equal(h.A.els.btnPlay.disabled, true);
+  end = 8;
+  let markerPending = true;
+  h.A.firstMarkerPending = () => markerPending;
+  h.time.run(64);
+  assert.equal(h.A.els.btnPlay.disabled, true);
+  markerPending = false;
+  h.A.updateLoadMeter();
+  assert.equal(h.A.els.btnPlay.disabled, false);
+
+  await h.A.prepareBuffer('two.ogg');
+  end = 1;
+  h.audio.emit('loadedmetadata');
+  h.audio.emit('canplay');
+  const stale = [...h.time.pending.values()].find(job => job.delay === 64).fn;
+  h.audio.readyState = 0;
+  await h.A.prepareBuffer('three.ogg');
+  assert(![...h.time.pending.values()].some(job => job.delay === 64 || job.delay === 8000));
+  stale();
+  assert.equal(h.A.els.btnPlay.disabled, true);
+});
+
+test('paused cold playback cannot start when a previous Marker selection finishes', async () => {
+  const h = player();
+  await h.A.prepareBuffer('chart.ogg');
+  let finish;
+  h.A.firstMarkerReady = new Promise(resolve => { finish = resolve; });
+  h.A.firstMarkerPending = () => true;
+  const attempt = h.A.play();
+  assert.equal(h.A.state.playing, false);
+  h.A.pause();
+  h.A.firstMarkerPending = () => false;
+  finish();
+  await attempt;
+  assert.equal(h.A.state.playing, false);
 });
 
 test('HTTPS Ogg can explicitly use the decoded backend', async () => {

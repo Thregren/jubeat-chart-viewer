@@ -13,7 +13,7 @@ const settle = () => new Promise(setImmediate);
 const KINDS = ['taiko', 'clap'];
 const VARIANTS = ['normal', 'sixteenth', 'chord'];
 // 已删除的分组与更早的非法值：normalizedKind 一律返回 ""（静音兜底）。
-const LEGACY_KINDS = ['abc', 'ub-v2', 'click', 'ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind'];
+const LEGACY_KINDS = ['ub-v2', 'click', 'ub-ora', 'star-platinum', 'dio', 'billy', 'nyan', 'clap-normal', 'nyan-v2-accent', 'unknown-kind'];
 
 /**
  * v5 harness：只按契约暴露的接口名造桩，不假设具体实现细节。

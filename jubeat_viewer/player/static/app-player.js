@@ -148,7 +148,7 @@
    * 那样进度条会一直挂在那儿。只在真的在等数据时才显示。
    */
   function loadBusy() {
-    if (waitingForStartupBuffer()) return true;
+    if (waitingForStartupBuffer() || (state.chart && A.firstMarkerPending?.())) return true;
     if (audioLoad.fetching || audioLoad.decoding) return true;
     // pending 只是「还没拿到能播的数据」；只要现在能立刻出声，它就该让位
     if (audioLoad.pending && !playbackLoaded()) return true;
@@ -174,6 +174,7 @@
 
     let label = "音频加载";
     if (audioLoad.decoding) label = "音源解码";
+    else if (busy && state.chart && A.firstMarkerPending?.() && playbackLoaded()) label = "Marker 加载";
     else if (audioLoad.pending) label = audioLoad.pendingLabel;
     else if (!audioLoad.fetching && audioLoad.buffering) label = "缓冲中";
     else if (!audioLoad.fetching) label = "音频缓冲";
@@ -445,7 +446,13 @@
   let streamStartup = null;
   // A canplay event (or a range at EOF) does not imply a complete song.
   let streamedSong = null;
+  function clearStartupBuffer() {
+    clearTimeout(streamStartup?.timer);
+    clearTimeout(streamStartup?.probe);
+    streamStartup = null;
+  }
   function clearStreamedSong() {
+    clearStartupBuffer();
     streamedSong?.controller?.abort();
     streamedSong = null;
   }
@@ -594,21 +601,28 @@
       if (!ready) {
         // Some browsers suspend preloading until a user gesture.
         gate.timer ??= setTimeout(() => {
-          if (streamStartup === gate) { streamStartup = null; updateLoadMeter(); }
+          if (streamStartup === gate) { clearStartupBuffer(); updateLoadMeter(); }
         }, 8000);
+        // Buffered ranges can advance between the browser's progress events.
+        if (el.readyState >= 3 && !document.hidden) {
+          gate.probe ??= setTimeout(() => {
+            gate.probe = null;
+            if (streamStartup === gate && !waitingForStartupBuffer()) updateLoadMeter();
+          }, 64);
+        }
         return true;
       }
     } else if (backend.url === gate.url && el.paused && !el.error && el.readyState < 2) {
       return false;
     }
-    clearTimeout(gate.timer);
-    streamStartup = null;
+    clearStartupBuffer();
     return false;
   }
 
   /** 变速、解码失败或 ?media=1 时启动 <audio>；已下载的音频通过 Blob 复用。 */
   function loadElementSource(url, stream = false) {
     if (backend.url !== url) return;
+    clearStartupBuffer();
     resetFetchProgress();
     elementSourcePending = true;
     audioLoad.pendingLabel = "音频加载";
@@ -1122,7 +1136,8 @@
       if (state.playing) startBufferAt(backend.anchorPos).catch(() => {});
     } else if (elementMediaReady(1)) {
       const duration = els.audio.duration;
-      els.audio.currentTime = Number.isFinite(duration) ? Math.max(0, Math.min(audioT, duration)) : audioT;
+      const target = Number.isFinite(duration) ? Math.max(0, Math.min(audioT, duration)) : audioT;
+      if (target !== 0 || els.audio.currentTime !== 0 || els.audio.seeking) els.audio.currentTime = target;
     }
     resetAfterSeek();
     state.lastTimeText = fmtTime(s);
@@ -1145,6 +1160,12 @@
       return;
     }
     const url = backend.url, song = state.song;
+    if (A.firstMarkerPending?.() && A.firstMarkerReady) {
+      const generation = audioSession.generation, chart = state.chart;
+      await A.firstMarkerReady;
+      if (!audioSession.current(generation) || song !== state.song || chart !== state.chart
+          || A.firstMarkerPending() || A.mode?.ownsFrame) return;
+    }
     const returning = Boolean(url && pausedSource === url);
     pausedSource = null;
     const wasNative = backend.mode === "element";
@@ -1264,6 +1285,7 @@
 
   function togglePlay() {
     if (playbackActive()) pause();
+    else if (A.firstMarkerPending?.() && state.chart) toast("Marker 素材加载中");
     else play();
   }
 
@@ -1334,7 +1356,10 @@
     seekTo(0);
   }
 
-
+  function finishSong() {
+    if (els.autoLoop.checked && state.song) restart();
+    else stop();
+  }
 
   // —— 跨层可变状态 ——
   // 这几个必须是活绑定：别的层读到的是「此刻的值」，不是加载那一刻的快照。
@@ -1377,11 +1402,12 @@
     seekTo,
     play,
     pause,
-     playbackActive,
+    playbackActive,
     togglePlay,
     restart,
     resumeAfterSeek,
     settleAfterSeek,
     stop,
+    finishSong,
   });
 })();

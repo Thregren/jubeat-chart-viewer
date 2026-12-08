@@ -20,6 +20,7 @@
   let builtinIndex=root.JUBEAT_BACKGROUND_STORY_FILES;
   let indexSource, indexRequest, externalOption;
   let indexFailed=false;
+  let keysHint, knownKeys, keysRequest;
 
   function ensureIndex(){
     if(builtinIndex||!indexSource||root.__recActive)return;
@@ -37,6 +38,7 @@
       };
       const timer=setTimeout(finish,20000);
       script.onload=script.onerror=finish;
+      script.fetchPriority='low';
       script.src=indexSource;
       document.head.appendChild(script);
     }).then(()=>{
@@ -46,6 +48,23 @@
         loadExternalCatalog();
     });
     return indexRequest;
+  }
+
+  function loadAvailability(){
+    if(builtinIndex||knownKeys||root.__recActive)return;
+    if(!keysHint){ensureIndex();return;}
+    if(keysRequest)return;
+    keysRequest=root.fetch(keysHint.getAttribute('href'),{priority:'low'}).then(async response=>{
+      if(!response.ok)throw Error('Story keys unavailable');
+      const ids=await response.json();
+      if(!Array.isArray(ids)||!ids.every(id=>typeof id==='string'))throw Error('Invalid story keys');
+      knownKeys=Object.fromEntries(ids.map(id=>[id,true]));
+      sync(activeSong);
+      if(externalOption===undefined&&!keysHint.hasAttribute('data-complete'))loadExternalCatalog();
+    }).catch(()=>{
+      keysHint=null;
+      return ensureIndex();
+    }).finally(()=>{keysRequest=null;});
   }
 
   function indexedId(song,records){
@@ -180,7 +199,7 @@
   function sync(song=activeSong){
     activeSong=song||null;
     if(!button)return;
-    const available=!!(recordFor(activeSong)||indexedId(activeSong,builtinIndex)||(activeSong&&indexFailed))&&!root.__recActive;
+    const available=!!(recordFor(activeSong)||indexedId(activeSong,builtinIndex||knownKeys)||(activeSong&&indexFailed))&&!root.__recActive;
     button.hidden=!available;
     button.disabled=!available;
     button.setAttribute('aria-expanded',String(available&&dialogIsOpen()));
@@ -189,7 +208,7 @@
 
   function select(song){
     closeDialog(false);
-    if(song)ensureIndex();
+    if(song)loadAvailability();
     sync(song);
   }
 
@@ -263,8 +282,9 @@
     button=app?.els?.btnBackgroundStory||document.getElementById('btnBackgroundStory');
     if(!button)return;
     button.addEventListener('click',open);
-    indexSource=root.document?.getElementById?.('story-index')?.content
-      ?.querySelector('script')?.getAttribute('src');
+    const sources=root.document?.getElementById?.('story-index')?.content;
+    indexSource=sources?.querySelector('script')?.getAttribute('src');
+    keysHint=sources?.querySelector('[data-story-keys]');
     externalOption=options.loadExternal;
     select(app.state?.song||null);
     if(externalOption??((builtinIndex||!indexSource)&&!root.JUBEAT_BACKGROUND_STORY_INDEX_COMPLETE))
@@ -299,7 +319,7 @@
     // 裸相对路径会从当前目录取，必然 404。辅助函数尚不可用时干脆不发这次必失败的请求。
     const resolve=app?.resourcePath||root.JubeatApp?.resourcePath;
     if(typeof resolve!=='function')return catalogRequest;
-    catalogRequest=root.fetch(resolve('data/background-stories.json'),{cache:'no-cache'})
+    catalogRequest=root.fetch(resolve('data/background-stories.json'),{cache:'no-cache',priority:'low'})
       .then(response=>{
         if(!response.ok)throw new Error('background catalog unavailable');
         return response.json();

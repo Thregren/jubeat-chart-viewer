@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "jubeat_viewer/player"))
-from asset_hash import is_hashed
+from asset_hash import marker_atlas_files, is_hashed
 from media import write_atomic
 
 HISTORY = '.asset-history.json'
@@ -63,7 +63,7 @@ def candidates(root, now=None):
     marker_path=root/'data/markers.json'
     if marker_path.is_file():
         for design in json.loads(marker_path.read_text()).get('designs',[]):
-            keep.update('markers/'+a['file'] for a in design.get('atlases',{}).values())
+            keep.update('markers/'+f for a in design.get('atlases',{}).values() for f in marker_atlas_files(a))
     keep.update(re.findall(r'(?:src|href)="(static/[^"?]+)', (root / 'index.html').read_text()))
     return sorted(p for p in root.rglob('*') if p.is_file() and not p.is_symlink()
                   and hashed(p.relative_to(root).as_posix())

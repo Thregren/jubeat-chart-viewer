@@ -44,7 +44,9 @@ def finalize(site, previous=None):
     if not entry.is_file():
         return {'extensions': 0, 'share_pages': 0}
     home = entry.read_text(encoding='utf-8')
-    entries = Tags(home).entries
+    home_tags = Tags(home)
+    present = {src for src, _ in home_tags.entries}
+    entries = home_tags.entries.copy()
     if previous and (Path(previous) / 'index.html').is_file():
         entries += Tags((Path(previous) / 'index.html').read_text(encoding='utf-8')).entries
     unique = {}
@@ -61,21 +63,21 @@ def finalize(site, previous=None):
         if url.scheme or url.netloc or not path.startswith('static/') or not target.resolve().is_relative_to(site) or not target.is_file():
             raise ValueError('Deployment extension asset missing or unsafe: ' + src)
         unique.setdefault(src, tag)
-    present = {src for src, _ in Tags(home).entries}
     for src, tag in unique.items():
         if src not in present:
             if '</body>' not in home:
                 raise ValueError('Viewer entry has no closing body')
             home = home.replace('</body>', tag + '\n</body>', 1)
+    shell = home
+    for tag in home_tags.metadata:
+        shell = shell.replace(tag, '')
     pages = {}
     for page in sorted((site / 'share').glob('*.html')):
         old = page.read_text(encoding='utf-8')
         metadata = Tags(old).metadata
         if not any('jubeat-share-song' in tag for tag in metadata):
             raise ValueError('Share page lacks song identity: ' + page.name)
-        text = home
-        for tag in Tags(home).metadata:
-            text = text.replace(tag, '')
+        text = shell
         title = re.search(r'<title>.*?</title>', old, re.S)
         if title:
             text = re.sub(r'<title>.*?</title>', lambda _: title[0], text, count=1, flags=re.S)
@@ -85,7 +87,7 @@ def finalize(site, previous=None):
             original = re.search(pattern, old, re.S)
             if original:
                 text = re.sub(pattern, lambda _: original[0], text, count=1, flags=re.S)
-        text = re.sub(r'((?:src|href)=["\'])(static/|data/library\.json)', lambda m: m[1] + '../' + m[2], text)
+        text = re.sub(r'((?:src|href)=["\'])(static/|data/versions/|data/library\.json)', lambda m: m[1] + '../' + m[2], text)
         pages[page] = text
     # Validate every page before writing anything. Call inside SiteTransaction.
     write(entry, home)

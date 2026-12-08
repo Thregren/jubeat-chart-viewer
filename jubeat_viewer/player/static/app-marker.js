@@ -175,7 +175,7 @@
     });
   }
 
-  async function decodeNativePng(blob, src, signal) {
+  async function decodeNativeImage(blob, src, signal) {
     const objectUrl = URL.createObjectURL(blob);
     try {
       return await loadNativeImage(objectUrl, signal);
@@ -185,7 +185,7 @@
       URL.revokeObjectURL(objectUrl);
     }
     // Deployments with img-src 'self' can block the Blob URL. Preserve the
-    // native-image route after the downloaded PNG has passed the size checks.
+    // native-image route after the downloaded image has passed the size checks.
     return loadNativeImage(src, signal);
   }
 
@@ -205,27 +205,44 @@
         if (abort.signal.aborted || markerCfg.images.get(url) !== img) throw Error('Marker 加载已取消');
       };
       try {
+        const atlas = atlasSheets.get(url);
+        // The full PNG has the same rectangles and remains usable if the optional playback sheet fails.
+        const fallback = img._tries && atlas?.fallback;
+        if (fallback) src = fallback.file + (img._tries > 1 ? '?markerRetry=' + img._tries : '');
         const response=await fetch(src,{signal:abort.signal,cache:/\.[a-f0-9]{20}\./.test(src)?'force-cache':'default'});
         const bytes=await window.JubeatRuntime.readBytes(response,4*1024*1024);
         assertCurrent();
-        const dimensions=window.JubeatRuntime.pngSize(bytes);
+        const webp = !fallback && atlas?.webp;
+        const blocks = !fallback && atlas?.blocks;
+        const dimensions = blocks ? atlas : webp ? window.JubeatRuntime.losslessWebpSize(bytes) : window.JubeatRuntime.pngSize(bytes);
         const sheetBytes=dimensions.width*dimensions.height*4;
-        const atlas = atlasSheets.get(url);
-        if (atlas && (atlas.width !== dimensions.width || atlas.height !== dimensions.height)) {
+        if (atlas && (atlas.width !== dimensions.width || (fallback || atlas).height !== dimensions.height)) {
           throw Error('Marker 图集尺寸与清单不符');
         }
         // 紧凑图集直接用源矩形绘制，省掉逐帧裁切和解码峰值的第二份像素。
         // 空隙超过 20% 时仍保留独立帧。录制也继续使用独立帧以保持原采样。
         const cropAtlas = atlas && (recording || atlas.frameBytes < sheetBytes * 0.8);
         const frameBytes = cropAtlas ? atlas.frameBytes : 0;
-        reserved=sheetBytes+frameBytes;
+        // During palette expansion the packed stream and straight RGBA pixels coexist with the bitmap.
+        const unpackLimit = blocks ? Math.min(8*1024*1024, 28 + 81*Math.ceil((atlas.width+2)/4)*Math.ceil((atlas.height+2)/4)) : 0;
+        reserved=sheetBytes+frameBytes+(blocks ? 2*unpackLimit+sheetBytes : 0);
         trimFrameCache(reserved+reservedFrameBytes);
         const used=[...markerCfg.images.values()].reduce((sum,image)=>sum+(image._ownedBytes || image.naturalWidth*image.naturalHeight*4),0);
         if(used+reservedFrameBytes+reserved>FRAME_CACHE_BYTES){reserved=0;throw Error('Marker 解码预算不足');}
         reservedFrameBytes+=reserved;
-        const blob = new Blob([bytes], {type:'image/png'});
-        source = window.createImageBitmap
-          ? await window.createImageBitmap(blob) : await decodeNativePng(blob, src, abort.signal);
+        if (blocks) {
+          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'), {signal:abort.signal});
+          const packed = await window.JubeatRuntime.readBytes(new Response(stream), unpackLimit);
+          assertCurrent();
+          const pixels = window.JubeatRuntime.unpackMarkerBlocks(packed, atlas.width, atlas.height);
+          source = await window.createImageBitmap(new ImageData(pixels, atlas.width, atlas.height), {premultiplyAlpha:'none'});
+        } else {
+          const blob = new Blob([bytes], {type:webp ? 'image/webp' : 'image/png'});
+          // Match PNG canvas compositing for translucent lossless WebP pixels.
+          source = window.createImageBitmap
+            ? await window.createImageBitmap(blob, webp ? {premultiplyAlpha:'none'} : undefined)
+            : await decodeNativeImage(blob, src, abort.signal);
+        }
         for(const [key,rect] of cropAtlas ? atlas.frames : []) {
           assertCurrent();
           const [x,y,w,h]=rect;
@@ -384,7 +401,10 @@
     return Math.max(0, Math.min(ma - 1, Number.isFinite(f) ? f : 0));
   }
 
-  async function loadMarkers() {
+  function playbackFile(sheet) {
+    return sheet.blocks && window.DecompressionStream && window.createImageBitmap ? sheet.blocks : sheet.file;
+  }
+  async function loadMarkers(waitForSelection = false) {
     markerCfg.loadError = '';
     A.markerLibrary?.refresh();
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),25000);
@@ -401,11 +421,17 @@
           const file = markerUrl(atlas.file);
           const sheet = atlasSheets.get(file) || { width: atlas.width, height: atlas.height, frames: [], frameBytes: 0 };
           atlasSheets.set(file, sheet);
+          const alternate = atlas.playbackSheet;
+          const alternateFile = alternate && markerUrl(playbackFile(alternate));
+          if (alternate) atlasSheets.set(alternateFile, {width:atlas.width, height:alternate.height, webp:alternateFile.endsWith('.webp'), blocks:alternateFile.endsWith('.bin'),
+            fallback:{file, height:atlas.height}, frames:[], frameBytes:0});
           atlas.rects.forEach((rect, i) => {
             const key = frameUrl(design, channel, i);
-            atlasFrames.set(key, { file, rect });
-            sheet.frames.push([key, rect]);
-            sheet.frameBytes += rect[2] * rect[3] * 4;
+            const source = alternate && rect[1] + rect[3] <= alternate.height ? alternateFile : file;
+            const parent = atlasSheets.get(source);
+            atlasFrames.set(key, {file:source, rect});
+            parent.frames.push([key, rect]);
+            parent.frameBytes += rect[2] * rect[3] * 4;
           });
         }
       }
@@ -434,12 +460,13 @@
 
       const saved = store(STORAGE.marker);
       const keepSaved = saved && markerCfg.designs.some((d) => d.id === saved);
-      selectMarker(keepSaved ? saved : DEFAULT_MARKER_DESIGN);
+      const selection = selectMarker(keepSaved ? saved : DEFAULT_MARKER_DESIGN);
+      if (waitForSelection) return selection;
     } catch (err) {
       markerCfg.loadError = err.message;
       console.warn("marker manifest 加载失败", err);
       toast("marker 素材加载失败，已退化为面板灯模式", true);
-    } finally { clearTimeout(timer); A.markerLibrary?.refresh(); }
+    } finally { clearTimeout(timer); A.markerLibrary?.refresh(); A.updateLoadMeter?.(); }
   }
 
   /**
@@ -454,18 +481,21 @@
    * 见 drawMarkers），不预热它们，首次使用一套设计要拉的数据量直接减半。
    */
   function gateFrameUrls(design) {
-    if(design.atlases?.MA)return [markerUrl(design.atlases.MA.file)];
     const urls = [];
     // After the hit, playback uses H instead of the remaining MA frames.
     const ma = Math.min(Math.max(0, Number(design.ma) || 0), maHitFrame(design) + 1);
-    for (let i = 0; i < ma; i++) urls.push(frameUrl(design, "MA", i));
-    return urls;
+    for (let i = 0; i < ma; i++) {
+      const url = frameUrl(design, "MA", i);
+      urls.push(atlasFrames.get(url)?.file || url);
+    }
+    return [...new Set(urls)];
   }
 
   function burstFrameUrls(design) {
     const tier = tierOf(design);
     if (!tier) return [];
-    if(design.atlases?.["H"+tier])return [markerUrl(design.atlases["H"+tier].file)];
+    const atlas = design.atlases?.["H"+tier];
+    if (atlas) return [markerUrl(playbackFile(atlas.playbackSheet || atlas))];
     const urls = [];
     const n = Math.max(0, Number(design.h && design.h[tier]) || 0);
     for (let i = 0; i < n; i++) urls.push(frameUrl(design, `H${tier}`, i));
@@ -511,20 +541,31 @@
       markerCfg.design = null;
       trimFrameCache();
       setMarkerBusy(false);
+      A.updateLoadMeter?.();
       repaintSoon();
       return;
     }
     const gateUrls = gateFrameUrls(design);
-    const gate = preloadUrls(gateUrls);          // 立刻开始下载 + 解码
-    preloadUrls(burstFrameUrls(design));         // 爆炸帧后台补齐，不挡切换
+    const burstUrls = burstFrameUrls(design);
+    // The first selection has no previous animation to draw while its hit frames arrive.
+    if (!markerCfg.design) gateUrls.push(...burstUrls);
+    const gate = preloadUrls(gateUrls);
+    if (markerCfg.design) preloadUrls(burstUrls);
     if (gateUrls.every((u) => resourceReady(markerCfg.images.get(u)))) {
       commitDesign(design, token);               // 已经缓存过：不给用户添等待
       return;
     }
     setMarkerBusy(true);
     let gateTimer;
-    Promise.race([gate, new Promise((r) => { gateTimer = window.setTimeout(r, SELECT_GATE_MS); })])
+    // An initial skin waits for the individual images' bounded decode/retry results.
+    // Switching an existing skin keeps its original timeout and visible fallback.
+    const waiting = markerCfg.design ? Promise.race([gate, new Promise(resolve => {
+      gateTimer = window.setTimeout(resolve, SELECT_GATE_MS);
+    })]) : gate;
+    const selection = waiting
       .then(() => { clearTimeout(gateTimer); commitDesign(design, token); });
+    if (!markerCfg.design) A.firstMarkerReady = selection;
+    return selection;
   }
 
   function commitDesign(design, token) {
@@ -532,6 +573,7 @@
     setMarkerBusy(false);
     markerCfg.design = design;
     pendingDesign = null;
+    A.updateLoadMeter?.();
     trimFrameCache();
     repaintSoon();
   }
@@ -2265,6 +2307,7 @@
   // 其实是「图片解码好了没」的判定），既没用又容易在下一次改动里被误用。
   Object.assign(A, {
     ctx,
+    firstMarkerPending: () => !markerCfg.design && (!!pendingDesign || (markerCfg.loaded === false && !markerCfg.loadError)),
     markerPrimitives: {frameImage,frameUrl,ready,drawFrameImage,drawComboOverlay,drawHoldArrow,holdCells,drawOrderNumber,drawHoldCountdowns,holdCountdownText,holdCountdownLayout,preloadUrls},
     loadMarkers,
     clearMarkerChart,

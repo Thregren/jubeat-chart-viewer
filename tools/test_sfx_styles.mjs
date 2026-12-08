@@ -54,7 +54,7 @@ const code = Object.fromEntries(
 const html = read('index.html');   // HTML 不走 JS 词法器，只做属性级精确匹配
 
 /** 合法音色组。 */
-const LEGAL_KINDS = ['taiko', 'clap', 'cabinet'];
+const LEGAL_KINDS = ['abc', 'taiko', 'clap', 'cabinet'];
 
 /** 只匹配「代码分支」：字符串字面量、函数定义 / 调用、档位比较，不做整词通杀。 */
 const RULES = [

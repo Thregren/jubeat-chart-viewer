@@ -25,6 +25,8 @@ Electron / Android 把 media/* 一律 7 天、其它 no-cache。
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -204,6 +206,10 @@ def main() -> int:
           "max-age=31536000, immutable" in texts["php"])
 
     print("\n[CSP] 五处指令逐条同序")
+    helper = (REPO/'jubeat_viewer/player/static/marker-preload.js').read_text(encoding='utf-8').strip()
+    digest = base64.b64encode(hashlib.sha256(helper.encode('utf-8')).digest()).decode('ascii')
+    for path in (*CSP_SOURCES.values(), REPO/'deploy/php/nginx-php.conf.example', REPO/'deploy/php/.htaccess'):
+        check(f"{path.name} 首拍脚本哈希与源码一致", f"script-src 'self' 'sha256-{digest}'" in path.read_text())
     regions = {name: csp_region(path.read_text(encoding="utf-8"))
                for name, path in CSP_SOURCES.items()}
     for name, region in regions.items():

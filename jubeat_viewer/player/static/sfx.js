@@ -263,7 +263,33 @@
     taiko:  { normal: soundDon,        sixteenth: soundKa16,     chord: soundTaikoChord },
   };
 
+  // The two sine partials of C share one onset. A and B use the original triangle envelopes.
+  const abcPartials = {
+    A: [[420, 1]], B: [[2000, 1]], C: [[1250, 0.80], [2970, 0.55]],
+  };
+
+  function soundABC(ctx, t, name, dest = ctx.destination, volume = 0.65) {
+    const voice = name === "B" || name === "C" ? name : "A";
+    const duration = voice === "A" ? 0.075 : 0.045;
+    const pitchEnd = voice === "C" ? 0.97 : voice === "B" ? 0.88 : 0.82;
+    for (const [frequency, level] of abcPartials[voice]) {
+      const oscillator = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      oscillator.type = voice === "C" ? "sine" : "triangle";
+      oscillator.frequency.setValueAtTime(frequency, t);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency * pitchEnd, t + duration);
+      envelope.gain.setValueAtTime(0, t);
+      envelope.gain.linearRampToValueAtTime(volume * level, t + (voice === "C" ? 0.0008 : 0.0015));
+      envelope.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+      oscillator.connect(envelope);
+      envelope.connect(dest);
+      oscillator.start(t);
+      oscillator.stop(t + duration + 0.005);
+    }
+  }
+
   window.JubeatSfx = {
+    soundABC,
     noiseBuffer,
     SFX_VOICES,
     SFX_LEVELS,

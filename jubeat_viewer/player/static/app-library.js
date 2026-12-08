@@ -6,7 +6,7 @@
 
   // —— 更早那层提供的接口 ——
   const { Core, el, els, state, STORAGE, versionRank, versionLabel, diffClass, songMeta, chartOf,
-     PATHS, chartPath, audioUrl, coverUrl, thumbUrl, store, parseNotes, fmtTime, computeDuration,
+     chartPath, audioUrl, coverUrl, thumbUrl, store, parseNotes, fmtTime, computeDuration,
      toast, setPlaying, ctx, layoutCanvas, buildDensity, layoutDensity, clearAB,
      normalizeSearch } = A;
 
@@ -113,6 +113,7 @@
     document.getElementById("app").classList.toggle("sidebar-closed", !open);
     if (!open && els.sidebar.contains(document.activeElement)) els.btnSidebarOpen.focus();
     els.sidebar.inert = !open;
+    if (open && virtualSongs.length) scheduleList();
     els.btnSidebar.setAttribute("aria-expanded", String(open));
     els.btnSidebarOpen.setAttribute("aria-expanded", String(open));
     const scrim = document.querySelector(".scrim");
@@ -148,32 +149,14 @@
    */
   const Runtime = window.JubeatRuntime;
   A.directory = window.JubeatDirectory.install(A);
-  const catalog = A.services.register('catalog', new window.JubeatServices.CatalogStore(state.chartCache));
+  const catalog = A.catalog;
   const {libraryRequests, chartRequests} = catalog;
-  window.addEventListener("pagehide", (event) => {
-    if (!event.persisted) { libraryRequests.cancel(); chartRequests.cancel(); }
-  });
 
   async function loadLibrary(force = false) {
-    const request = libraryRequests.start();
-    const started = performance.now();
+    const {request, result, started} = A.readLibrary(force);
     els.listCount.textContent = "加载中…";
     try {
-      const res = await fetch(PATHS.library,
-                              { cache: force ? "reload" : "default", signal: request.signal });
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      const budget = new Runtime.ByteBudget(32 * 1024 * 1024);
-      const manifest = await Runtime.readJSON(res, {budget});
-      const data = await window.JubeatDirectory.loadCatalog(manifest, async (path) => {
-        const url = A.resourcePath(path), signal = request.signal;
-        const cache = force ? 'reload' : /\.[a-f0-9]{20}\.json$/.test(path) ? 'force-cache' : 'default';
-        let part = await fetch(url, {signal, cache});
-        // A previously missing version can be installed since the last visit.
-        if (cache === 'force-cache' && part.status === 404) part = await fetch(url, {signal, cache: 'reload'});
-        if (part.status === 404) return null;
-        if (!part.ok) throw new Error(`版本索引读取失败（${part.status}）`);
-        return Runtime.readJSON(part, {budget});
-      }, Runtime.safePath, {signal: request.signal, validate: Runtime.validateLibrary});
+      const data = await result;
       if (!libraryRequests.current(request)) return;
       state.songs = data.songs;
       catalog.clear();
@@ -203,12 +186,13 @@
       A.visitors?.event('library_error',{code});
       toast(`曲库加载失败：${err.message}，请检查网络后刷新页面`, true);
       return null;
-    } finally { libraryRequests.finish(request); }
+    }
   }
 
   function hasHold(song) { return songMeta(song).hasHold; }
 
   let ordering, searchResults;
+  const searchFields = new WeakMap();
   let popularRaw = [];
   let popularSongs = [];
   let popularMode = false;
@@ -254,9 +238,13 @@
       const candidates = previous?.normalized && q.startsWith(previous.q)
         && normalized.startsWith(previous.normalized) ? previous.list : ordering.list;
       const list = candidates.filter(song => {
-        const meta = songMeta(song);
-        return meta.searchFields.some(field => field.includes(q))
-          || (normalized && meta.searchNorm.some(field => field.includes(normalized)));
+        let fields = searchFields.get(song);
+        if (!fields) {
+          fields = [song.title, song.artist, song.version].filter(Boolean)
+            .map(value => [String(value).toLowerCase(), normalizeSearch(value)]);
+          searchFields.set(song, fields);
+        }
+        return fields.some(([raw, canonical]) => raw.includes(q) || (normalized && canonical.includes(normalized)));
       });
       searchResults = {q, normalized, list};
     }
@@ -383,7 +371,14 @@
     const top = Math.max(0, scrollTop);
     const topIndex = Math.min(count - 1, Math.floor(top / ROW_HEIGHT));
     const first = Math.max(0, topIndex - OVERSCAN);
-    const last = Math.min(count, Math.ceil((top + (ul.clientHeight || 640)) / ROW_HEIGHT) + OVERSCAN);
+    const visibleEnd = Math.ceil((top + (ul.clientHeight || 640)) / ROW_HEIGHT);
+    const last = Math.min(count, visibleEnd + OVERSCAN);
+    function startVisibleCovers() {
+      if (els.sidebar.inert) return;
+      // Keep one cover ahead of scrolling while the wider DOM window handles focus.
+      for (let i = Math.max(0, topIndex - 1); i < Math.min(count, visibleEnd + 1); i++)
+        songRows.get(virtualSongs[i].id)?.cover?.start();
+    }
     // Keep a Tab entry point inside the window even after scrolling without focus.
     const tabIndex = focusIndex >= first && focusIndex < last ? focusIndex
       : focusedIndex >= 0 ? focusedIndex : topIndex;
@@ -391,7 +386,7 @@
         && paintedWindow.first === first && paintedWindow.last === last
         && paintedWindow.focusedIndex === focusedIndex && paintedWindow.tabIndex === tabIndex) {
       // A previously failed image can become eligible for retry on a later scroll.
-      for (const {cover} of songRows.values()) cover?.start();
+      startVisibleCovers();
       return;
     }
 
@@ -419,7 +414,7 @@
         row = buildSongRow(song, popularMode ? index + 1 : 0);
         songRows.set(song.id, row);
       }
-      const {node, button, cover} = row;
+      const {node, button} = row;
       if (row.filterKey !== filterKey) {
         for (const [chip, chart] of row.chips) {
           chip.classList.toggle("filter-match", hasFilter && matches(chart));
@@ -432,10 +427,10 @@
       node.setAttribute('aria-setsize', String(count));
       if (node !== cursor) ul.insertBefore(node, cursor);
       else cursor = cursor.nextSibling;
-      cover?.start();
       previous = index + 1;
     }
     if (previous < count) ul.appendChild(spacer(count - previous));
+    startVisibleCovers();
     if (focusedIndex >= 0) {
       const button = songRows.get(virtualSongs[focusedIndex].id).button;
       if (document.activeElement !== button) button.focus({preventScroll: true});
@@ -540,7 +535,7 @@
     tx.append(el("span", "st", s.title), sm, lvset);
     btn.append(cv, tx);
     const cover = img ? window.JubeatListImages.attach(img, {
-      source: thumbSrc, fallback: coverSrc, active: () => img.isConnected && !els.songList.hidden,
+      source: thumbSrc, fallback: coverSrc, active: () => img.isConnected && !els.songList.hidden && !els.sidebar.inert,
     }) : null;
     const chips = [];
     for (const code of ["BSC", "ADV", "EXT"]) {
@@ -568,7 +563,6 @@
     setCoverHold(false);
     // 首次有效选曲即进入播放器，资源缺失与加载错误仍交给原界面展示。
     document.querySelector('.stage')?.classList.remove('is-welcome');
-    window.JubeatBackgroundStories?.select(song);
     els.btnShare.disabled = false;
     els.btnShare.dataset.chart = "";
     document.title = song.title + " · 谱面确认";
@@ -583,9 +577,13 @@
     // cover
     els.cover.classList.remove("on");
     if (song.cover) {
-      els.cover.src = coverUrl(song);
+      const full = coverUrl(song);
       els.cover.onload = () => els.cover.classList.add("on");
       els.cover.onerror = () => els.cover.classList.remove("on");
+      if (A.firstMarkerPending?.() && A.firstMarkerReady && song.assets?.thumb && els.cover.getAttribute("src") !== full) {
+        els.cover.src = thumbUrl(song);
+        A.firstMarkerReady.then(() => { if (state.song === song) els.cover.src = full; });
+      } else els.cover.src = full;
     } else { els.cover.removeAttribute("src"); }
 
     // pick difficulty（先算出要加载的难度，注入按钮时用它标 aria-selected）
@@ -611,13 +609,16 @@
     });
 
     if (!pick) {
+      window.JubeatBackgroundStories?.select(song);
       chartRequests.cancel();
       stopForLoad();
       els.statTime.textContent = els.timeTotal.textContent = els.timeNow.textContent = '00:00';
       els.btnPlay.disabled = true;
       return;
     }
-    return loadChart(pick.code);
+    const loading = loadChart(pick.code);
+    window.JubeatBackgroundStories?.select(song);
+    return loading;
   }
 
   async function readChartPayload(song, chart, signal) {
@@ -772,7 +773,6 @@
     state.armed.fill(false);
     if (ctx) ctx.clearRect(0, 0, A.canvasW, A.canvasH);
     // 差值守卫：DOM 上的 class / padVisual 只在当前记录为 true 时才摘掉，
-    // 拖动时每帧都调 clearPads，绝大多数 pad 本就是干净的不必再碰 classList。
     const pv = state.padVisual;
     for (let i = 0; i < state.padEls.length; i++) {
       const pad = state.padEls[i];
@@ -824,8 +824,10 @@
   }
 
   /** Rebuild note/pad visual state for a given chart time (seconds). */
-  function rebuildVisualState(chartT) {
-    clearPads();
+  function rebuildVisualState(chartT, paintNow = false) {
+    // A frame about to paint will reconcile the classes and clear the canvas.
+    if (paintNow) state.hitUntil.fill(-1);
+    else clearPads();
     const notes = state.notes;
     const active = state.activeNotes;
     active.length = 0;

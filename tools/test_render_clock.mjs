@@ -32,7 +32,7 @@ function renderer(query = '') {
   const state = {raf: 0, playing: false, scrubbing: false, duration: 30, notes: [],
     armed: Array(16).fill(false), hitUntil: Array(16).fill(-1), padEls: Array(16).fill({}),
     padVisual: {hit: Array(16).fill(false), armed: Array(16).fill(false), panelGlow: false}};
-  const A = {QUERY: new URLSearchParams(query), state, markerCfg: {design: true}, abLoop: {},
+  const A = {Core, QUERY: new URLSearchParams(query), state, markerCfg: {design: true}, abLoop: {},
     els: {offset: {value: 0}, timeNow: {}, audio: {}}, fmtTime: String,
     services: {renderer: {uiDue: () => true}}, drawMarkers: time => paints.push(time),
     drawFirstMarker() {}, drawDensity() {}, renderMediaTime: () => A.forcedMediaTime ?? 0};
@@ -47,6 +47,20 @@ function renderer(query = '') {
   }
   return {A, context, frames, paints, tick};
 }
+
+test('direct capture frames arm only upcoming pads and preserve the playback cursor', () => {
+  const {A} = renderer();
+  A.markerCfg.design = null;
+  A.state.padEls = Array(16).fill({classList: {toggle() {}}});
+  A.state.notes = [0, 1, 1.05, 1.05, 1.3].map((t, index) => ({t, index}));
+  for (const cursor of [0, 2, 3, 5]) {
+    A.state.noteCursor = cursor;
+    A.paintFrame(1);
+    assert.deepEqual(A.state.armed.flatMap((armed, i) => armed ? [i] : []),
+      [2, 3].filter(i => i >= cursor));
+    assert.equal(A.state.noteCursor, cursor);
+  }
+});
 
 test('startup shares one promise and one paint, including reentrant calls', async () => {
   const {A, context, frames, paints, tick} = renderer();

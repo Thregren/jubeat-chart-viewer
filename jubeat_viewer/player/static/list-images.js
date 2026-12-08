@@ -47,7 +47,9 @@
       },
       dispose() {
         disposed = true; clearTimer(timer);
-        img.removeEventListener('load', loaded); img.removeEventListener('error', failed);
+        img.removeEventListener('load', loaded);
+        img.removeEventListener('error', failed);
+        if (state === 'loading') img.removeAttribute('src');
       },
     };
   }

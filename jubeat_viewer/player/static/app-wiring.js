@@ -15,7 +15,7 @@
      setSidebarOpen, renderList, loadChart, backend, bindLoadEvents,
      sidebarJustOpened,
      keepAudioAlive, currentMediaTime, seekTo, play, pause, togglePlay, restart,
-     resumeAfterSeek, settleAfterSeek, stop } = A;
+     resumeAfterSeek, settleAfterSeek, stop, finishSong } = A;
 
   function pulseGlow() {
     // 有 marker 设计时面板不亮：白底会透过 marker 贴图的透明部分，把贴图冲淡
@@ -291,6 +291,7 @@
         metroSound = defaultMetroSound;
         store(STORAGE.metroSound, metroSound);
       }
+      if (!recording && QUERY.get("sfx") === "abc") metroSound = "abc";
       els.metroSound.value = recording ? "" : metroSound;
       els.metroVolume.value = String(window.JubeatCore.soundEffectVolume(saved("metroVolume")));
       state.chordSound = enabled("chordSound", true);
@@ -393,11 +394,10 @@
       lastSidebarOpen = now;
       setSidebarOpen(true);
     };
-    els.btnSidebarOpen.addEventListener("click", openSidebar);
-    els.btnSidebarOpen.addEventListener("pointerup", openSidebar);
-    const welcomeLibrary = document.getElementById('btnWelcomeLibrary');
-    welcomeLibrary?.addEventListener('click', openSidebar);
-    welcomeLibrary?.addEventListener('pointerup', openSidebar);
+    for (const button of [els.btnSidebarOpen, document.getElementById('btnWelcomeLibrary')]) {
+      button?.addEventListener('click', openSidebar);
+      button?.addEventListener('pointerup', openSidebar);
+    }
 
     // —— 物量条：按住拖动 = 拖进度 ——
     // 拖动期间只做「预览」：更新画面和时间显示，但**不动 <audio>**。
@@ -552,13 +552,7 @@
       if (abLoop.b != null && state.song) {
         seekTo(abLoop.a);          // 打着 A–B 点：回到 A 继续循环
         play();
-      } else if (els.autoLoop.checked && state.song) {
-        seekTo(0);
-        play();
-      } else {
-        pause();
-        seekTo(0);
-      }
+      } else finishSong();
     });
 
     els.audio.addEventListener("playing", () => {

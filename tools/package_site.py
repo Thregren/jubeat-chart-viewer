@@ -6,7 +6,7 @@ import os
 import shutil
 import argparse
 from pathlib import Path, PurePosixPath
-from asset_hash import HASHED_RE as HASHED, canonical_frontend, is_hashed as hashed_path
+from asset_hash import marker_atlas_files, HASHED_RE as HASHED, canonical_frontend, is_hashed as hashed_path
 from site_transaction import read_site
 
 def safe_file(root: Path, rel: str) -> Path:
@@ -86,11 +86,12 @@ def portable_files(root: Path) -> tuple[set[str], dict[str, bytes]]:
     marker_path = root / 'data/markers.json'
     if marker_path.is_file():
         marker_manifest=json.loads(marker_path.read_bytes())
-        retained_hashes.update('markers/'+atlas['file'] for design in marker_manifest.get('designs', [])
-          for atlas in design.get('atlases', {}).values())
+        retained_hashes.update('markers/'+f for design in marker_manifest.get('designs', [])
+          for atlas in design.get('atlases', {}).values() for f in marker_atlas_files(atlas))
     index = root / "index.html"
     if index.is_file():
         html = index.read_text(encoding="utf-8")
+        html = re.sub(r'^  <link data-version-preload [^>]*>\n', '', html, flags=re.M)
         for rel in re.findall(r'(?:src|href)=["\']([^"\'?#]+)', html):
             if not HASHED.search(rel): continue
             canonical = canonical_frontend(rel)

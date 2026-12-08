@@ -97,7 +97,7 @@
     if (!song) return;
     timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch(A.chartPath(song, {code: 'EXT'}), {signal: controller.signal});
+      const response = await fetch(A.chartPath(song, {code: 'EXT'}), {signal: controller.signal, priority: 'low'});
       if (!response.ok) return;
       const bytes = await window.JubeatRuntime.readBytes(response, 8 * 1024 * 1024);
       const chart = window.JubeatRuntime.validateChart(JSON.parse(new TextDecoder().decode(bytes)));

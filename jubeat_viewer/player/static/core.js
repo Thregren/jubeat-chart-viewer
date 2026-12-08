@@ -46,60 +46,38 @@
   }
 
   function buildTimeMap(events) {
-    // events: [{beat, bpm}]；返回 {beatToSec, secToBeat, bpmAt, segments}
-    const evs = events
-      .map((e) => ({ beat: beatToFloat(e.beat), bpm: Number(e.bpm) || 120 }))
-      .sort((a, b) => a.beat - b.beat);
-    if (!evs.length) evs.push({ beat: 0, bpm: 120 });
-    if (evs[0].beat > 0) evs.unshift({ beat: 0, bpm: evs[0].bpm });
-
-    const segs = [];
-    let t = 0;
-    for (let i = 0; i < evs.length; i++) {
-      const cur = evs[i];
-      if (i > 0) {
-        const prev = evs[i - 1];
-        t += ((cur.beat - prev.beat) * 60) / prev.bpm;
-      }
-      boundedTime(t);
-      const endBeat = i + 1 < evs.length ? evs[i + 1].beat : Infinity;
-      segs.push({ startBeat: cur.beat, endBeat, startSec: t, bpm: cur.bpm });
+    const segment = (startBeat, bpm) => ({startBeat, endBeat: Infinity, startSec: 0, bpm});
+    const segs = events.map(e => segment(beatToFloat(e.beat), Number(e.bpm) || 120))
+      .sort((a, b) => a.startBeat - b.startBeat);
+    if (!segs.length) segs.push(segment(0, 120));
+    if (segs[0].startBeat > 0) segs.unshift(segment(0, segs[0].bpm));
+    for (let i = 1; i < segs.length; i++) {
+      const previous = segs[i - 1], current = segs[i];
+      previous.endBeat = current.startBeat;
+      current.startSec = boundedTime(previous.startSec + (current.startBeat - previous.startBeat) * 60 / previous.bpm);
     }
-
-    function beatToSec(bf) {
-      if (bf <= segs[0].startBeat) {
-        const s = segs[0];
-        return boundedTime(s.startSec + ((bf - s.startBeat) * 60) / s.bpm);
-      }
-      let lo = 0;
-      let hi = segs.length - 1;
+    function segmentAt(value, key) {
+      let lo = 0, hi = segs.length - 1;
       while (lo < hi) {
         const mid = (lo + hi + 1) >> 1;
-        if (segs[mid].startBeat <= bf) lo = mid;
-        else hi = mid - 1;
-      }
-      const s = segs[lo];
-      return boundedTime(s.startSec + ((bf - s.startBeat) * 60) / s.bpm);
-    }
-
-    function segmentAtTime(sec) {
-      let lo = 0;
-      let hi = segs.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (segs[mid].startSec <= sec) lo = mid;
+        if (segs[mid][key] <= value) lo = mid;
         else hi = mid - 1;
       }
       return segs[lo];
     }
+    function beatToSec(beat) {
+      // At the very first beat the original clock uses the first tempo, even with duplicate anchors.
+      const s = beat <= segs[0].startBeat ? segs[0] : segmentAt(beat, "startBeat");
+      return boundedTime(s.startSec + (beat - s.startBeat) * 60 / s.bpm);
+    }
 
     function secToBeat(sec) {
-      const s = segmentAtTime(sec);
+      const s = segmentAt(sec, "startSec");
       return s.startBeat + ((sec - s.startSec) * s.bpm) / 60;
     }
 
     function bpmAt(sec) {
-      return segmentAtTime(sec).bpm;
+      return segmentAt(sec, "startSec").bpm;
     }
 
     return { beatToSec, secToBeat, bpmAt, segments: segs };
@@ -122,47 +100,55 @@
     let lastT = null;
     let group = 0;                            // 全局批次号（seq 只在一句内递增，不能拿它当键）
     const recent = [];                        // 最近几个空档（拍），用来判断「比周围稀疏」
-    for (const n of notes) {
-      if (lastT === null || n.t - lastT > 1e-4) {
-        // 第一个音没有「上一个音」可比。以前这里拿 0 当空档垫进 recent，
-        // 于是下一个真实空档必然 ≥ floor，开头就被硬切一句：前两个音都显示 1。
-        const gapBeats = lastT === null ? null : ((n.t - lastT) * bpmAt(lastT)) / 60;
-        if (gapBeats !== null && gapBeats >= floor && recent.length) {
-          const sorted = [...recent].sort((a, b) => a - b);
-          const mid = sorted.length >> 1;
-          // 偶数长度取中间两数的平均（PHRASE_LOOKBACK=8 恒为偶数，旧写法取的是
-          // 上中位数，和注释里的「中位数」对不上）；奇数长度就是正中间那个数。
-          const med = sorted.length % 2
-            ? sorted[mid]
-            : (sorted[mid - 1] + sorted[mid]) / 2;
-          if (gapBeats >= mult * med) {
-            seq = 0;
-            // 换气后这一句的节奏另算：不清空就会拿上一句的密集节奏当基准，
-            // 新句子第二个音又会被判成「变稀疏」再切一刀（长段之后的 1、2 会变成 1、1）
-            recent.length = 0;
-          }
-        }
-        if (max > 0 && seq >= max) seq = 0;
-        seq++;
-        group++;
-        lastT = n.t;
-        if (gapBeats !== null) {
-          if (recent.length >= lookback) recent.shift();
-          recent.push(gapBeats);
+    const chords = [];
+    let denseFromPrevious = false;
+    let previousVoice = "A";
+    for (let start = 0; start < notes.length;) {
+      const n = notes[start];
+      let end = start + 1;
+      while (end < notes.length && notes[end].t - n.t <= 1e-4) end++;
+      // 第一个音没有「上一个音」可比。以前这里拿 0 当空档垫进 recent，
+      // 于是下一个真实空档必然 ≥ floor，开头就被硬切一句：前两个音都显示 1。
+      const gapBeats = lastT === null ? null : ((n.t - lastT) * bpmAt(lastT)) / 60;
+      if (gapBeats !== null && gapBeats >= floor && recent.length) {
+        const sorted = [...recent].sort((a, b) => a - b);
+        const mid = sorted.length >> 1;
+        // 偶数长度取中间两数的平均（PHRASE_LOOKBACK=8 恒为偶数，旧写法取的是
+        // 上中位数，和注释里的「中位数」对不上）；奇数长度就是正中间那个数。
+        const med = sorted.length % 2
+          ? sorted[mid]
+          : (sorted[mid - 1] + sorted[mid]) / 2;
+        if (gapBeats >= mult * med) {
+          seq = 0;
+          // 换气后这一句的节奏另算：不清空就会拿上一句的密集节奏当基准，
+          // 新句子第二个音又会被判成「变稀疏」再切一刀（长段之后的 1、2 会变成 1、1）
+          recent.length = 0;
         }
       }
-      n.seq = seq;
-      n.group = group;
-    }
-    // 同一批（共用同一个数字）有几个 note：≥2 就是要一起按的，数字上会加光晕
-    const chords = [];
-    for (let start = 0; start < notes.length;) {
-      let end = start + 1;
-      while (end < notes.length && notes[end].group === notes[start].group) end++;
+      if (max > 0 && seq >= max) seq = 0;
+      seq++;
+      group++;
+      lastT = n.t;
+      if (gapBeats !== null) {
+        if (recent.length >= lookback) recent.shift();
+        recent.push(gapBeats);
+      }
+      // ABC follows intervals in chart beats, so seeks, BPM changes and playback rates keep the same voice.
+      const beatGap = notes[end]?.beat - n.beat;
+      const denseToNext = beatGap > 1e-6 && beatGap <= 0.25 + 1e-6;
+      let voice = "A";
+      if (denseFromPrevious) voice = previousVoice === "B" ? "C" : "B";
+      else if (denseToNext) voice = "B";
+      denseFromPrevious = denseToNext;
+      previousVoice = voice;
       const size = end - start;
       for (let i = start; i < end; i++) {
-        notes[i].groupSize = size;
-        notes[i].glowSlot = 0;
+        const note = notes[i];
+        note.seq = seq;
+        note.group = group;
+        note.groupSize = size;
+        note.hitSoundVoice = voice;
+        note.glowSlot = 0;
       }
       if (size >= 2) chords.push(start);
       start = end;
@@ -179,12 +165,18 @@
 
   // Display precision is independent from the tempo map used for note timing.
   function formatBpm(events, fallback = 0) {
-    const values = (Array.isArray(events) ? events : []).map(e => Number(e?.bpm))
-      .filter(bpm => Number.isFinite(bpm) && bpm > 0);
-    if (!values.length && Number.isFinite(Number(fallback)) && Number(fallback) > 0) values.push(Number(fallback));
-    if (!values.length) return "—";
     let min = Infinity, max = 0;
-    for (const bpm of values) { const display = Math.round(bpm); min = Math.min(min, display); max = Math.max(max, display); }
+    for (const event of Array.isArray(events) ? events : []) {
+      const bpm = Number(event?.bpm);
+      if (!Number.isFinite(bpm) || bpm <= 0) continue;
+      const display = Math.round(bpm);
+      min = Math.min(min, display);
+      max = Math.max(max, display);
+    }
+    if (min === Infinity) {
+      const bpm = Number(fallback);
+      return Number.isFinite(bpm) && bpm > 0 ? String(Math.round(bpm)) : "—";
+    }
     return min === max ? String(min) : `${min}–${max}`;
   }
 
@@ -201,16 +193,6 @@
     if (!Number.isFinite(value)) return false;
     const eighth = value * 2;
     return Math.abs(eighth - Math.round(eighth)) >= 1e-6;
-  }
-
-  function groupSimultaneousNotes(notes) {
-    const groups = [];
-    for (const note of notes) {
-      const last = groups[groups.length - 1];
-      if (last && Math.abs(note.t - last.t) < 1e-4) last.notes.push(note);
-      else groups.push({ t: note.t, beat: note.beat, notes: [note] });
-    }
-    return groups;
   }
 
   /** 按键音档位：只有三档（同押 > 16 分及更密 > 普通），不再有按拍位交替的重音。 */
@@ -250,8 +232,7 @@
         endT = map.beatToSec(endBeat);
         if (endT < t) throw new Error("长押结束早于开始");
         nHold++;
-        // 尾判时刻只收有限数：脏谱面里算出 NaN 的话，二分会被它带偏
-        if (Number.isFinite(endT)) holdEnds.push(endT);
+        holdEnds.push(endT);
       } else {
         nTap++;
       }
@@ -272,6 +253,7 @@
         tailTip: tip,
         kind: endT != null ? "hold" : "tap",
         flashEnd: null,
+        seq: 0, group: 0, groupSize: 0, glowSlot: 0,
       });
     }
     notes.sort((a, b) => a.t - b.t);
@@ -488,18 +470,24 @@
   const RHYTHM_COLORS = ["#66dcff", "#ffd16a", "#cf9cff", "#7ce3a5", "#ff95bb"];
   function rhythmColors(notes) {
     const similar = (a, b) => Math.abs(a - b) <= Math.max(1 / 96, Math.min(a, b) * .2);
-    const groups = groupSimultaneousNotes(notes);
-    const gaps = groups.slice(1).map((group, i) => group.beat - groups[i].beat);
     const colors = new WeakMap();
-    let slot = 0;
-    for (let i = 0; i < groups.length; i++) {
-      const gap = gaps[i - 1], prev = gaps[i - 2], before = gaps[i - 3], next = gaps[i];
-      if (i > 1 && gap > 0 && prev > 0 && !similar(gap, prev)) {
-        const slower = gap > prev;
-        const returnAfterBreath = !slower && before > 0 && similar(gap, before);
-        if (slower || (!returnAfterBreath && next > 0 && similar(gap, next))) slot++;
+    let slot = 0, lastBeat, previousGap, beforePreviousGap;
+    for (let start = 0; start < notes.length;) {
+      const head = notes[start];
+      let end = start + 1;
+      while (end < notes.length && Math.abs(notes[end].t - head.t) < 1e-4) end++;
+      const gap = head.beat - lastBeat;
+      if (gap > 0 && previousGap > 0 && !similar(gap, previousGap)) {
+        const nextGap = notes[end]?.beat - head.beat;
+        const returnAfterBreath = beforePreviousGap > 0 && similar(gap, beforePreviousGap);
+        if (gap > previousGap || (!returnAfterBreath && nextGap > 0 && similar(gap, nextGap))) slot++;
       }
-      for (const note of groups[i].notes) colors.set(note, RHYTHM_COLORS[slot % RHYTHM_COLORS.length]);
+      const color = RHYTHM_COLORS[slot % RHYTHM_COLORS.length];
+      for (let i = start; i < end; i++) colors.set(notes[i], color);
+      lastBeat = head.beat;
+      beforePreviousGap = previousGap;
+      previousGap = gap;
+      start = end;
     }
     return colors;
   }

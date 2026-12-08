@@ -2,10 +2,17 @@
 ((root, factory) => {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.JubeatDirectory = api;
+  else {
+    root.JubeatDirectory = api;
+    const app = root.JubeatApp;
+    app.catalog = app.services.register('catalog', new root.JubeatServices.CatalogStore(app.state.chartCache));
+    app.readLibrary = api.catalogReader(app, root.JubeatRuntime, app.catalog.libraryRequests);
+  }
 })(typeof window !== 'undefined' ? window : globalThis, () => {
   'use strict';
-  async function loadCatalog(manifest, fetchIndex, validPath, {signal, validate, concurrency = 4, maxSongs = 50000} = {}) {
+  const MAX_INDEX_REQUESTS = 8;
+
+  async function loadCatalog(manifest, fetchIndex, validPath, {signal, validate, concurrency = MAX_INDEX_REQUESTS, maxSongs = 50000} = {}) {
     if (!manifest.versionIndexes) {
       validate?.(manifest);
       return manifest;
@@ -23,7 +30,7 @@
     const seen = new Set();
     validate?.({...manifest, versions: []}, {seen});
     const parts = new Array(paths.length); let next = 0, total = manifest.songs.length, failure = null;
-    const workers = Array.from({length: Math.min(4, Math.max(1, concurrency), paths.length)}, async () => {
+    const workers = Array.from({length: Math.min(MAX_INDEX_REQUESTS, Math.max(1, concurrency), paths.length)}, async () => {
       while (!failure) {
         if (signal?.aborted) { failure = signal.reason || Error('曲库加载已取消'); break; }
         const i = next++;
@@ -43,19 +50,50 @@
     await Promise.all(workers);
     if (failure) throw failure;
     if (signal?.aborted) throw signal.reason || Error('曲库加载已取消');
-    const songs = [...manifest.songs], installed = [], absent = [], versions = [...(manifest.versions || [])];
+    const songs = [...manifest.songs], installed = [], absent = [], versions = new Set(manifest.versions || []);
     for (let i = 0; i < parts.length; i++) {
       const data = parts[i];
       if (data === null) { absent.push(paths[i]); continue; }
       for (const song of data.songs) songs.push(song);
       installed.push(paths[i]);
-      if (Array.isArray(data.versions)) versions.push(...data.versions);
+      if (Array.isArray(data.versions)) for (const version of data.versions) versions.add(version);
     }
-    for (const song of songs) versions.push(song.version);
-    const merged = {...manifest, songs, versions: [...new Set(versions)].sort(),
+    for (const song of songs) versions.add(song.version);
+    const merged = {...manifest, songs, versions: [...versions].sort(),
       installedVersions: installed, absentVersionIndexes: absent};
     validate?.(merged, {rowsChecked: true});
     return merged;
+  }
+  function catalogReader(A, Runtime, requests) {
+    async function read(force, signal) {
+      const res = await fetch(A.PATHS.library, {cache: force ? "reload" : "default", signal});
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const budget = new Runtime.ByteBudget(32 * 1024 * 1024);
+      const manifest = await Runtime.readJSON(res, {budget});
+      return loadCatalog(manifest, async (path) => {
+        const url = A.resourcePath(path);
+        const cache = force ? 'reload' : /\.[a-f0-9]{20}\.json$/.test(path) ? 'force-cache' : 'default';
+        let part = await fetch(url, {signal, cache});
+        // A previously missing version can be installed since the last visit.
+        if (cache === 'force-cache' && part.status === 404) part = await fetch(url, {signal, cache: 'reload'});
+        if (part.status === 404) return null;
+        if (!part.ok) throw new Error(`版本索引读取失败（${part.status}）`);
+        return Runtime.readJSON(part, {budget});
+      }, Runtime.safePath, {signal, validate: Runtime.validateLibrary});
+    }
+    function start(force) {
+      const started = performance.now(), request = requests.start();
+      const result = read(force, request.signal).finally(() => requests.finish(request));
+      return {request, started, result};
+    }
+    let first = start(false);
+    // Boot attaches its error UI after the remaining player scripts execute.
+    first.result.catch(() => {});
+    return force => {
+      const job = first && !force ? first : start(force);
+      first = null;
+      return job;
+    };
   }
   function missingLabels(song) {
     const labels = {bgm:'完整音频', preview:'原试听', cover:'封面'};
@@ -123,5 +161,5 @@
     window.addEventListener('pagehide', stopPreview);
     return { show, stopPreview, playAutoPreview, cancelAutoPreview, audio };
   }
-  return { loadCatalog, missingLabels, install };
+  return { loadCatalog, catalogReader, missingLabels, install };
 });

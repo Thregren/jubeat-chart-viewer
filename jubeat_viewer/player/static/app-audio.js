@@ -227,7 +227,7 @@
    * 真正的设置迁移在 app-wiring.js 完成。
    */
   function normalizedKind(value) {
-    if (value === "cabinet" || value === "taiko" || value === "clap") return value;
+    if (value === "abc" || value === "cabinet" || value === "taiko" || value === "clap") return value;
     return "";
   }
 
@@ -252,6 +252,10 @@
       if (gain <= 0) return;
       // 试听和排程使用同一个音效总线。
       const out = dest || sfxBus() || audioCtx.destination;
+      if (kind === "abc") {
+        SFX.soundABC(audioCtx, t, variant, out, gain * 1.8);
+        return;
+      }
       if (kind === "cabinet") {
         const voice = v === "chord" ? CABINET_SAMPLES.chord : CABINET_SAMPLES.normal;
         if (!playSe(voice.name, t, gain, out, { sampleAmp: voice.amp })) {
@@ -333,6 +337,10 @@
    */
   function playHitSound(note, when = null, dest = null, chord = false) {
     if (!els.metroSound.value || !note) return;
+    if (els.metroSound.value === "abc") {
+      playSoundVariant(note.hitSoundVoice, when, dest);
+      return;
+    }
     const parsed = state._parsed;
     const beat = Number.isFinite(note.beat) ? note.beat
       : parsed && parsed.secToBeat ? parsed.secToBeat(note.t) : NaN;

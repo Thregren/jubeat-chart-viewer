@@ -247,7 +247,7 @@ serialTest("valid external catalog merges into the built-in catalog and updates 
 
   globalThis.fetch = fetchImpl;
   await Stories.loadExternalCatalog();
-  assert.deepEqual(calls, [{url: "data/background-stories.json", options: {cache: "no-cache"}}]);
+  assert.deepEqual(calls, [{url: "data/background-stories.json", options: {cache: "no-cache", priority: "low"}}]);
   // External catalogs are an optional delta: built-in 2430 records must survive,
   // external records are merged in by id.
   const merged = globalThis.JUBEAT_BACKGROUND_STORIES;
@@ -463,9 +463,9 @@ serialTest("lazy index retries and resolves against the latest selection", async
   const {Stories, app, button} = installHarness(t, {withDocument: true});
   const scripts = [];
   document.head = {appendChild(script) { script.remove = () => {}; scripts.push(script); }};
-  document.getElementById = () => ({content: {querySelector: () => ({
+  document.getElementById = () => ({content: {querySelector: selector => selector === "script" ? {
     getAttribute: () => "static/index.js",
-  })}});
+  } : null}});
   Stories.install(app, {loadExternal: false});
   assert.equal(scripts.length, 0);
   Stories.select({id: "first"});
@@ -482,4 +482,27 @@ serialTest("lazy index retries and resolves against the latest selection", async
   Stories.select({id: "first"});
   assert.equal(button.hidden, false);
   assert.equal(scripts.length, 2);
+});
+
+serialTest("story keys are loaded once and update the currently selected row", async t => {
+  const requests = [];
+  let deliver;
+  const {Stories, app, button} = installHarness(t, {withDocument: true, fetchImpl: url => {
+    requests.push(url);
+    return new Promise(resolve => { deliver = resolve; });
+  }});
+  const link = new FakeElement("link"), script = new FakeElement("script");
+  link.setAttribute("href", "../static/keys.json");
+  link.setAttribute("data-complete", "");
+  script.setAttribute("src", "../static/index.js");
+  document.getElementById = () => ({content: {querySelector: selector => selector === "script" ? script : link}});
+  Stories.install(app);
+  Stories.select({id: "missing"});
+  Stories.select({id: "edition/custom-id"});
+  deliver({ok: true, json: async () => ["custom-id"]});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(button.hidden, false);
+  Stories.select({id: "missing"});
+  assert.equal(button.hidden, true);
+  assert.deepEqual(requests, ["../static/keys.json"]);
 });

@@ -78,3 +78,29 @@ test('dessert approach advances quickly then slows, without changing other marke
  const other=R.markerTiming({...design,id:'other'});
  assert.equal(R.markerApproachFrame(other,100),Math.floor(100/other.maFrameMs));
 });
+
+test('lossless Marker WebP validates size, packing, version and pixel budget before decoding', () => {
+  const bytes = new ArrayBuffer(26), v = new DataView(bytes);
+  for (const [offset, value] of [[0,0x52494646],[8,0x57454250],[12,0x5650384c]]) v.setUint32(offset,value);
+  v.setUint32(4,18,true); v.setUint32(16,5,true); v.setUint8(20,0x2f);
+  v.setUint32(21,159 | (319 << 14) | (1 << 28),true);
+  assert.deepEqual(R.losslessWebpSize(bytes),{width:160,height:320});
+  v.setUint32(21,(4095 << 14) | 4095,true); assert.throws(()=>R.losslessWebpSize(bytes));
+  v.setUint32(21,1 << 29,true); assert.throws(()=>R.losslessWebpSize(bytes));
+  v.setUint32(21,0,true); v.setUint32(16,3,true); assert.throws(()=>R.losslessWebpSize(bytes));
+});
+
+test("Marker block decoder rejects invalid dimensions, inconsistent palettes and out-of-range indices", () => {
+  const stream = Buffer.alloc(28 + 1 + 9 + 1 + 4);
+  stream.write("JBP1"); stream.writeUInt32LE(2,4); stream.writeUInt32LE(2,8);
+  stream.writeUInt32LE(3,12); stream.writeUInt32LE(1,16); stream.writeUInt32LE(4,20);
+  stream[28] = 0x20;
+  const input = () => Uint8Array.from(stream).buffer;
+  assert.equal(R.unpackMarkerBlocks(input(),2,2).length,16);
+  assert.throws(() => R.unpackMarkerBlocks(input(),256,256));
+  assert.throws(() => R.unpackMarkerBlocks(input().slice(0,-1),2,2));
+  stream.fill(255,39);
+  assert.throws(() => R.unpackMarkerBlocks(input(),2,2));
+  stream[28] = 0xf0;
+  assert.throws(() => R.unpackMarkerBlocks(input(),2,2));
+});

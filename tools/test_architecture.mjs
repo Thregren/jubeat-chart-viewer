@@ -16,16 +16,50 @@ test('catalog workers cap concurrency, preserve order and keep partial installat
   const result=D.loadCatalog(manifest(9),path=>new Promise(resolve=>{
     active++;max=Math.max(max,active);const i=Number(path.match(/(\d+)\.json/)[1]);
     gates.push({i,done(){active--;resolve(i===5?null:{format:'jubeat-directory-v1',songs:[song(i)]});}});
-  }),R.safePath,{validate:R.validateLibrary});
-  await turn();assert.equal(gates.length,4);
+  }),R.safePath,{validate:R.validateLibrary,concurrency:99});
+  await turn();assert.equal(gates.length,8);
   while(gates.length){gates.pop().done();await turn();}
-  const data=await result;assert.equal(max,4);assert.deepEqual(data.songs.map(s=>s.title),['0','1','2','3','4','6','7','8']);
+  const data=await result;assert.equal(max,8);assert.deepEqual(data.songs.map(s=>s.title),['0','1','2','3','4','6','7','8']);
   assert.deepEqual(data.absentVersionIndexes,['data/versions/5.json']);
+});
+test('early catalog read is reused once, and a forced refresh supersedes it', async t => {
+  const scope = new R.RequestScope(), calls = [];
+  t.after(() => scope.cancel());
+  const app = {PATHS: {library: 'library.json'}, resourcePath: path => path};
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({path, ...options});
+    if (path === 'library.json') return Response.json(manifest(1));
+    return Response.json({format: 'jubeat-directory-v1', songs: [song(1)]});
+  });
+  const read = D.catalogReader(app, R, scope);
+  await turn();
+  assert.deepEqual(calls.map(call => call.path), ['library.json', 'data/versions/0.json']);
+  const first = read(false);
+  assert.deepEqual((await first.result).songs, [song(1)]);
+  assert.equal(calls.length, 2);
+  const refresh = read(true);
+  assert.equal(first.request.signal.aborted, true);
+  await refresh.result;
+  assert.deepEqual(calls.slice(2).map(call => call.cache), ['reload', 'reload']);
+  const next = D.catalogReader(app, R, scope);
+  const abandoned = scope.active;
+  await next(true).result;
+  assert.equal(abandoned.signal.aborted, true);
+});
+test('early catalog failures remain available to the UI and allow retry', async t => {
+  const scope = new R.RequestScope();
+  t.after(() => scope.cancel());
+  const response = t.mock.method(globalThis, 'fetch', async () => new Response('', {status: 503}));
+  const read = D.catalogReader({PATHS: {library: 'library.json'}}, R, scope);
+  await turn();
+  await assert.rejects(read(false).result, /503/);
+  response.mock.mockImplementation(async () => Response.json({versions: [], songs: []}));
+  assert.deepEqual((await read(true).result).songs, []);
 });
 test('catalog cancellation and aggregate bounds stop starting later jobs',async()=>{
   const controller=new AbortController();let calls=0;
   await assert.rejects(D.loadCatalog(manifest(20),async()=>{calls++;controller.abort();return{format:'jubeat-directory-v1',songs:[]};},R.safePath,{signal:controller.signal}));
-  assert(calls<=4);
+  assert.equal(calls,1);
   await assert.rejects(D.loadCatalog(manifest(2),async p=>({format:'jubeat-directory-v1',songs:[song(p)]}),R.safePath,{maxSongs:1}));
   const duplicate={...manifest(1),songs:[song('duplicate')]};
   const data=await D.loadCatalog(duplicate,async()=>({format:'jubeat-directory-v1',songs:[song('duplicate')]}),R.safePath);

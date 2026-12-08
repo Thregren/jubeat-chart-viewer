@@ -1,9 +1,9 @@
-import {chromium} from 'playwright';
+import { launchBrowser } from './fixture.mjs';
 import assert from 'node:assert/strict';
 
 // Run against a local server with JUBEAT_PREVIEW_URL, or an already deployed site.
 const base = process.env.JUBEAT_PREVIEW_URL || 'http://127.0.0.1:18767/';
-const browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER_EXECUTABLE});
+const browser = await launchBrowser();
 try {
   for (const mobile of [true, false]) {
     const page = await browser.newPage({viewport: {width: 1000, height: 850}, isMobile: mobile, hasTouch: mobile});

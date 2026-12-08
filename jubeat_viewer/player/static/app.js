@@ -33,6 +33,7 @@
 
   async function boot() {
     assertEls();           // 先自检页面元素：缺了就直接报清楚，别等某个事件炸出白屏
+    const libraryReady = loadLibrary();
     buildGlowPairOptions();
     buildPanel();
     bindEvents();
@@ -54,7 +55,6 @@
     refreshCanvas();
     layoutDensity();
     setSidebarOpen(!isNarrow());   // 窄屏默认收起曲库抽屉
-    const libraryReady = loadLibrary();
     loadMarkers();
     requestPaint();
     // 打点音排程器（25ms 一次，和渲染帧率解耦）不再常驻：setPlaying() 会在

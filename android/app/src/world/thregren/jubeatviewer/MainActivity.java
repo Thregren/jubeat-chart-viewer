@@ -77,7 +77,6 @@ public final class MainActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         root = new FrameLayout(this);
         setContentView(root);
-        siteDir = SiteStore.siteDir(this);
         refresh();
     }
 
@@ -86,7 +85,7 @@ public final class MainActivity extends Activity {
     /**
      * 决定显示 WebView 还是导入面板。
      *
-     * 前端暂存（8.6 MB，其中 background-stories-data.js 占 6.8 MB）挪到后台线程：
+     * 前端资源在后台线程暂存：
      * 以前在主线程做，冷启动要阻塞几百毫秒，低端机还有 ANR 风险。顺序是
      * 「后台暂存完 → 回主线程 → 再起服务 loadUrl」，WebView 永远不会读到写了一半的文件。
      */
@@ -103,37 +102,31 @@ public final class MainActivity extends Activity {
         ensureStorage();
         final File dir = siteDir;
         showPreparing();
-        Thread t = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String failure = null;
-                // refresh() 可能连着来两次（比如权限回调紧跟着 onCreate）：
-                // 串行化，避免两条线程同时覆盖同一批文件；后到的那条看到指纹已就绪会直接跳过。
-                synchronized (stageLock) {
-                    try {
-                        ArchiveImport.recoverPending(dir);
-                        stageFrontend(dir);
-                    } catch (IOException e) {
-                        failure = e.getMessage() == null ? e.toString() : e.getMessage();
-                    }
+        Thread t = new Thread(() -> {
+            String failure = null;
+            // refresh() 可能连着来两次（比如权限回调紧跟着 onCreate）：
+            // 串行化，避免两条线程同时覆盖同一批文件；后到的那条看到指纹已就绪会直接跳过。
+            synchronized (stageLock) {
+                try {
+                    ArchiveImport.recoverPending(dir);
+                    stageFrontend(dir);
+                } catch (IOException e) {
+                    failure = e.getMessage() == null ? e.toString() : e.getMessage();
                 }
-                final String message = failure;
-                ui.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (destroyed || seq != refreshSeq) return;
-                        if (message != null) {
-                            showFatal("恢复或更新站点失败：" + message + "\n\n目录：" + dir);
-                            return;
-                        }
-                        if (SiteStore.ready(dir)) {
-                            showWeb();
-                        } else {
-                            showPanel(null);
-                        }
-                    }
-                });
             }
+            final String message = failure;
+            ui.post(() -> {
+                if (destroyed || seq != refreshSeq) return;
+                if (message != null) {
+                    showFatal("恢复或更新站点失败：" + message + "\n\n目录：" + dir);
+                    return;
+                }
+                if (SiteStore.ready(dir)) {
+                    showWeb();
+                } else {
+                    showPanel();
+                }
+            });
         }, "jubeat-stage");
         t.setDaemon(true);
         t.start();
@@ -218,7 +211,7 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------ 导入面板
 
-    private void showPanel(String note) {
+    private void showPanel() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -238,19 +231,8 @@ public final class MainActivity extends Activity {
                 + "① 点下面的「导入资源包」，选 jubeat-library-*.zip（推荐）\n\n"
                 + "② 手机连电脑后，把资源包解压到目录：\n" + siteDir + "\n"
                 + "（这个目录需要能读到 data/library.json、songs/、markers/）\n\n"
-                + "放好之后点「重新检测」。" + (note == null ? "" : "\n\n" + note));
+                + "放好之后点「重新检测」。");
         box.addView(desc);
-
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        bar.setVisibility(View.GONE);
-        box.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final TextView status = new TextView(this);
-        status.setTextSize(13);
-        status.setVisibility(View.GONE);
-        box.addView(status);
 
         Button pick = new Button(this);
         pick.setText("导入资源包 (zip)");
@@ -258,22 +240,12 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(16);
         pick.setLayoutParams(lp);
-        pick.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pickZip();
-            }
-        });
+        pick.setOnClickListener(v -> pickZip());
         box.addView(pick);
 
         Button again = new Button(this);
         again.setText("重新检测");
-        again.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                refresh();
-            }
-        });
+        again.setOnClickListener(v -> refresh());
         box.addView(again);
 
         root.removeAllViews();
@@ -324,7 +296,7 @@ public final class MainActivity extends Activity {
         title.setText("正在导入…");
         box.addView(title);
         final ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
+        bar.setIndeterminate(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(16);
@@ -338,58 +310,38 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         final File dir = siteDir;
-        Thread t = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                int files = 0;
-                try {
-                    for (int i = 0; i < uris.size(); i++) {
-                        final int idx = i + 1;
-                        final int total = uris.size();
-                        files += ResImporter.extract(MainActivity.this, uris.get(i), dir,
-                                new ResImporter.Progress() {
-                                    @Override
-                                    public void onStep(final long done, final long tot, final String name) {
-                                        ui.post(new Runnable() {
-                                            @Override
-                                            public void run() {
-                                                if (destroyed) return;
-                                                bar.setIndeterminate(tot <= 0);
-                                                if (tot > 0) bar.setProgress((int) Math.min(1000, done * 1000 / tot));
-                                                if (total > 1) {
-                                                    status.setText("第 " + idx + "/" + total + " 个包："
-                                                            + SiteStore.human(done) + " / " + SiteStore.human(tot));
-                                                } else {
-                                                    status.setText(SiteStore.human(done) + " / " + SiteStore.human(tot)
-                                                            + "\n" + name);
-                                                }
-                                            }
-                                        });
-                                    }
-                                });
+        Thread t = new Thread(() -> {
+            int files = 0;
+            try {
+                for (int i = 0; i < uris.size(); i++) {
+                    final int idx = i + 1;
+                    final int total = uris.size();
+                    Uri uri = uris.get(i);
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input == null) throw new IOException("打不开这个文件：" + uri);
+                        files += ArchiveImport.extract(input, dir, (done, name) -> ui.post(() -> {
+                            if (destroyed) return;
+                            String bytes = "已解压 " + SiteStore.human(done);
+                            status.setText(total > 1 ? "第 " + idx + "/" + total + " 个包：" + bytes
+                                    : bytes + "\n" + name);
+                        }), ResourceCatalog::validate);
                     }
-                    final int n = files;
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (destroyed) return;
-                            importing = false;
-                            importThread = null;
-                            toast("导入完成，共 " + n + " 个文件");
-                            refresh();
-                        }
-                    });
-                } catch (final Throwable e) {
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (destroyed) return;
-                            importing = false;
-                            importThread = null;
-                            showFatal("导入失败：" + e.getMessage());
-                        }
-                    });
                 }
+                final int n = files;
+                ui.post(() -> {
+                    if (destroyed) return;
+                    importing = false;
+                    importThread = null;
+                    toast("导入完成，共 " + n + " 个文件");
+                    refresh();
+                });
+            } catch (final Throwable e) {
+                ui.post(() -> {
+                    if (destroyed) return;
+                    importing = false;
+                    importThread = null;
+                    showFatal("导入失败：" + e.getMessage());
+                });
             }
         }, "jubeat-import");
         importThread = t;
@@ -425,7 +377,7 @@ public final class MainActivity extends Activity {
      *
      * 指纹用 versionCode + APK 更新时间：前端是编译进 APK 的，界面一改必然出新包，
      * 两个值任一个变就重铺。指纹对得上还要逐个确认文件真在（上次写到一半被杀掉时
-     * 指纹还没更新，靠文件检查兜住），否则重铺 —— 8.6 MB 的 I/O 不再每次启动都付。
+     * 指纹还没更新，靠文件检查兜住），否则重铺。
      *
      * 只在后台线程调用（refresh() 起的那条），所以这里可以放心做大块 I/O。
      */
@@ -441,8 +393,9 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!staticDir.isDirectory() && !staticDir.mkdirs()) throw new IOException("建目录失败：" + staticDir);
-        copyAsset(am, "www/index.html", new File(dir, "index.html"));
-        for (String n : names) copyAsset(am, "www/static/" + n, new File(staticDir, n));
+        byte[] buffer = new byte[64 * 1024];
+        copyAsset(am, "www/index.html", new File(dir, "index.html"), buffer);
+        for (String n : names) copyAsset(am, "www/static/" + n, new File(staticDir, n), buffer);
         // 全部写完才落指纹：中途失败下次还会重铺，不会留下「标记说新、文件是旧」的状态。
         if (fingerprint != null) prefs.edit().putString(STAGE_KEY, fingerprint).apply();
     }
@@ -466,19 +419,10 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    private static void copyAsset(AssetManager am, String name, File dest) throws IOException {
-        InputStream in = am.open(name);
-        try {
-            OutputStream out = new FileOutputStream(dest);
-            try {
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            } finally {
-                out.close();
-            }
-        } finally {
-            in.close();
+    private static void copyAsset(AssetManager am, String name, File dest, byte[] buffer) throws IOException {
+        try (InputStream in = am.open(name); OutputStream out = new FileOutputStream(dest)) {
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
         }
     }
 

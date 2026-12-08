@@ -13,7 +13,7 @@
     ['jubeat-ripples-append', 'jubeat-ripples'],
     ['jubeat-copious-append', 'jubeat-copious'],
   ]);
-  let active = false, saved = null;
+  let active = false, closePanel;
   let countedSongs;
   const songCounts = new Map();
   function logoPath(version) {
@@ -66,17 +66,12 @@
     A.cancelLibrarySearch?.();
     if (on) {
       A.markerLibrary?.setActive(false);
-      saved = {query:els.search.value, placeholder:els.search.placeholder, title:els.search.title,
-        top:els.songList.scrollTop, disabled:otherFilters.map(el => el.disabled)};
-      active = true; els.songList.hidden = true; list.hidden = false;
-      els.search.value = ''; els.search.placeholder = '搜索版本…'; els.search.title = '按版本名称或推出时间搜索';
-      otherFilters.forEach(el => { el.disabled = true; });
+      active = true;
+      closePanel = A.openLibraryPanel(list, otherFilters, '搜索版本…', '按版本名称或推出时间搜索');
       toggle.setAttribute('aria-expanded', 'true'); refresh();
     } else {
-      active = false; list.hidden = true; list.replaceChildren(); els.songList.hidden = false;
-      els.search.value = saved.query; els.search.placeholder = saved.placeholder; els.search.title = saved.title;
-      otherFilters.forEach((el, i) => { el.disabled = saved.disabled[i]; });
-      toggle.setAttribute('aria-expanded', 'false'); A.renderList(saved.top);
+      active = false; list.replaceChildren();
+      toggle.setAttribute('aria-expanded', 'false'); A.renderList(closePanel());
     }
     A.libraryFilters?.sync();
   }

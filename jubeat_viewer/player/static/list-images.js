@@ -12,6 +12,7 @@
     let url = source;
     img.loading = lazy ? 'lazy' : 'eager';
     img.decoding = 'async';
+    img.fetchPriority = 'low';
     const placeholder = on => {
       img.hidden = on;
       img.parentElement?.classList.toggle('ph', on);

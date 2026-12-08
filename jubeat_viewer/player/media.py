@@ -1,14 +1,18 @@
 """磁盘缓存、原子写入、HTTP Range 与响应发送。"""
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import mimetypes
 import os
 import posixpath
 import re
+import socket
 import threading
 import tempfile
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -21,6 +25,51 @@ _MEMBER_LOCKS = tuple(threading.Lock() for _ in range(256))
 # 构建产物一律 0644：站点由 nginx（www 用户）读取，而 rsync -a 会保留权限。
 # mkstemp 建的是 0600，不显式改的话「文件在但 403」。
 DEFAULT_FILE_MODE = 0o644
+
+
+class BoundedHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    max_connections = 48
+
+    def __init__(self, *args, **kwargs):
+        self.connections = set()
+        self.connection_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, address):
+        with self.connection_lock:
+            if len(self.connections) >= self.max_connections:
+                self.shutdown_request(request)
+                return
+            self.connections.add(request)
+        try:
+            request.settimeout(30)
+            super().process_request(request, address)
+        except BaseException:
+            self._release(request)
+            self.shutdown_request(request)
+            raise
+
+    def _release(self, request):
+        with self.connection_lock:
+            self.connections.discard(request)
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self._release(request)
+
+    def server_close(self):
+        with self.connection_lock:
+            connections = list(self.connections)
+        for conn in connections:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
+        super().server_close()
 
 
 def lock_for(key: str) -> threading.Lock:
@@ -175,43 +224,97 @@ def parse_range(header: str, size: int) -> tuple[int, int] | None:
 COPY_CHUNK = 256 * 1024
 
 
-def stream_file(handler, path: Path, ctype: str, extra: dict | None = None) -> None:
-    """支持 Range 的文件响应。
+def accepts_gzip(value: str) -> bool:
+    wildcard = False
+    for encoding in value.lower().split(","):
+        name, _, parameter = encoding.partition(";")
+        name = name.strip()
+        if name not in ("gzip", "*"):
+            continue
+        try:
+            enabled = not parameter or (parameter.strip().startswith("q=") and 0 < float(parameter.strip()[2:]) <= 1)
+        except ValueError:
+            enabled = False
+        if name == "gzip":
+            return enabled
+        wildcard = enabled
+    return wildcard
 
-    这里刻意只用 read+write：os.sendfile 在 macOS 上必须传 offset，而且和
-    http.server 的缓冲/keep-alive 混用容易出坑，实测收益也只有零点几毫秒。
-    """
-    # Open first: headers and body must describe the same inode when a cache is
-    # atomically replaced. A missing file can still receive a normal error here.
-    with open(path, "rb") as fh:
-        size = os.fstat(fh.fileno()).st_size
-        rng = parse_range(handler.headers.get("Range", ""), size)
-        base = {"Content-Type": ctype, "Accept-Ranges": "bytes"}
-        base.update(extra or {})
-        start, length = 0, size
-        if rng is not None:
-            start, end = rng
+
+def not_modified(handler, headers: dict) -> bool:
+    validators = handler.headers.get("If-None-Match", "").strip()
+    if validators != "*" and headers["ETag"].removeprefix("W/") not in re.findall(r'"[^"]*"', validators):
+        return False
+    handler.send_response(304)
+    for key, value in headers.items():
+        handler.send_header(key, value)
+    handler.end_headers()
+    return True
+
+
+def prepare_file_response(handler, source, ctype: str, extra: dict | None = None):
+    """Send headers from the open file and return the stream and response length."""
+    try:
+        stat = os.fstat(source.fileno())
+        size = stat.st_size
+        range_header = handler.headers.get("Range", "")
+        byte_range = parse_range(range_header, size)
+        tag = f'W/"{stat.st_dev:x}-{stat.st_ino:x}-{size:x}-{stat.st_mtime_ns:x}-{stat.st_ctime_ns:x}"'
+        headers = {"ETag": tag, **(extra or {})}
+        mime = ctype.partition(";")[0]
+        compress = mime.startswith("text/") or mime in {"application/json", "application/javascript", "image/svg+xml"}
+        length = size
+        if compress:
+            headers["Vary"] = "Accept-Encoding"
+        if not_modified(handler, headers):
+            source.close()
+            return None, 0
+        headers.update({"Content-Type": ctype, "Accept-Ranges": "bytes"})
+        if byte_range is not None:
+            start, end = byte_range
             length = end - start + 1
-            base["Content-Range"] = f"bytes {start}-{end}/{size}"
-        handler.send_response(206 if rng is not None else 200)
-        for key, value in base.items():
+            source.seek(start)
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        elif compress and not range_header and 1024 <= size <= 2 * 1024 * 1024 and accepts_gzip(
+                handler.headers.get("Accept-Encoding", "")):
+            body = source.read(size)
+            encoded = gzip.compress(body, compresslevel=1, mtime=0)
+            if len(body) == size and len(encoded) < size:
+                source.close()
+                source = io.BytesIO(encoded)
+                length = len(encoded)
+                headers["Content-Encoding"] = "gzip"
+            else:
+                source.seek(0)
+        handler.send_response(206 if byte_range is not None else 200)
+        for key, value in headers.items():
             handler.send_header(key, value)
         handler.send_header("Content-Length", str(length))
         handler.end_headers()
-        if handler.command == "HEAD":
-            return
-        try:
-            fh.seek(start)
-            out = handler.wfile
-            remaining = length
-            while remaining > 0:
-                data = fh.read(min(COPY_CHUNK, remaining))
-                if not data:
-                    handler.close_connection = True
-                    break
-                out.write(data)
-                remaining -= len(data)
-        except OSError:
-            # Broken pipes, device removal and short reads cannot share this
-            # connection with a later response: Content-Length was already sent.
-            handler.close_connection = True
+        return source, length
+    except BaseException:
+        source.close()
+        raise
+
+
+def copy_file_body(handler, source, remaining: int) -> None:
+    try:
+        while remaining > 0:
+            chunk = source.read(min(COPY_CHUNK, remaining))
+            if not chunk:
+                handler.close_connection = True
+                break
+            handler.wfile.write(chunk)
+            remaining -= len(chunk)
+    except OSError:
+        # This connection cannot carry another response after a partial body.
+        handler.close_connection = True
+
+
+def stream_file(handler, path: Path, ctype: str, extra: dict | None = None) -> None:
+    source, length = prepare_file_response(handler, open(path, "rb"), ctype, extra)
+    if source is None:
+        return
+    with source:
+        if handler.command != "HEAD":
+            copy_file_body(handler, source, length)

@@ -6,7 +6,10 @@
 })(typeof window !== 'undefined' ? window : globalThis, () => {
   'use strict';
   async function loadCatalog(manifest, fetchIndex, validPath, {signal, validate, concurrency = 4, maxSongs = 50000} = {}) {
-    if (!manifest.versionIndexes) return manifest;
+    if (!manifest.versionIndexes) {
+      validate?.(manifest);
+      return manifest;
+    }
     const paths = manifest.versionIndexes;
     if (manifest.format !== 'jubeat-directory-v1' || !Array.isArray(paths)
         || paths.length > 256 || new Set(paths).size !== paths.length
@@ -16,6 +19,9 @@
       // Index paths go directly to fetch. Reject URL escapes, queries and fragments.
       if (!validPath(path) || /[%?#]/.test(path) || !path.startsWith('data/versions/') || !path.endsWith('.json')) throw Error('版本索引路径无效');
     }
+    // Keep each row's validation in its own worker. Validate root and cross-index IDs once.
+    const seen = new Set();
+    validate?.({...manifest, versions: []}, {seen});
     const parts = new Array(paths.length); let next = 0, total = manifest.songs.length, failure = null;
     const workers = Array.from({length: Math.min(4, Math.max(1, concurrency), paths.length)}, async () => {
       while (!failure) {
@@ -28,7 +34,7 @@
             if (part?.format !== 'jubeat-directory-v1' || !Array.isArray(part.songs)) throw Error('版本曲库格式无效');
             total += part.songs.length;
             if (total > maxSongs) throw Error('曲库曲目数超过允许上限');
-            validate?.({...part, versions: part.versions || []});
+            validate?.({...part, versions: part.versions || []}, {seen});
           }
           parts[i] = part;
         } catch (error) { failure ||= error; }
@@ -45,8 +51,11 @@
       installed.push(paths[i]);
       if (Array.isArray(data.versions)) versions.push(...data.versions);
     }
-    return {...manifest, songs, versions: [...new Set([...versions, ...songs.map(s => s.version)])].sort(),
+    for (const song of songs) versions.push(song.version);
+    const merged = {...manifest, songs, versions: [...new Set(versions)].sort(),
       installedVersions: installed, absentVersionIndexes: absent};
+    validate?.(merged, {rowsChecked: true});
+    return merged;
   }
   function missingLabels(song) {
     const labels = {bgm:'完整音频', preview:'原试听', cover:'封面'};

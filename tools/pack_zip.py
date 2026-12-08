@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 import time
 import zipfile
@@ -37,17 +38,14 @@ def human(n: float) -> str:
     return f"{n:.1f} GB"
 
 
-def _write(zf: zipfile.ZipFile, path: Path, arcname: str) -> None:
+def _write(zf: zipfile.ZipFile, path: Path, arcname: str) -> int:
     info = zipfile.ZipInfo.from_file(path, arcname)      # 保留权限位（.sh 的可执行位）
     info.compress_type = (
         zipfile.ZIP_STORED if path.suffix.lower() in STORED_EXT else zipfile.ZIP_DEFLATED
     )
     with open(path, "rb") as src, zf.open(info, "w") as dst:
-        while True:
-            chunk = src.read(1 << 20)
-            if not chunk:
-                break
-            dst.write(chunk)
+        shutil.copyfileobj(src, dst, length=1 << 20)
+    return info.file_size
 
 
 def pack(
@@ -81,15 +79,15 @@ def _pack(src, out, prefix, excludes, extra):
                 continue
             path = safe_file(src, rel)
             if rel in replacements:
-                zf.writestr(prefix + rel, replacements[rel])
+                payload = replacements[rel]
+                zf.writestr(prefix + rel, payload)
+                total += len(payload)
             else:
-                _write(zf, path, prefix + rel)
+                total += _write(zf, path, prefix + rel)
             files += 1
-            total += len(replacements[rel]) if rel in replacements else path.stat().st_size
         for src_file, arcname in extra:
-            _write(zf, src_file, arcname)
+            total += _write(zf, src_file, arcname)
             files += 1
-            total += src_file.stat().st_size
       os.replace(temporary, out)
     finally:
       Path(temporary).unlink(missing_ok=True)

@@ -4,12 +4,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import zipfile
 from build_directory import build_directory, REPO
-from asset_hash import sha256_file
+from asset_hash import canonical_version_index, sha256_file
 from package_backgrounds import background_files
 from package_publication import PackagePublication, publication_lock
 
@@ -51,7 +50,7 @@ sys.path.insert(0, str(root / 'tools'))
 from serve import main
 if __name__ == '__main__':
     sys.argv.insert(1, str(root))
-    raise SystemExit(main())
+    raise SystemExit(main(default_port=8124))
 '''
 
 
@@ -68,15 +67,10 @@ def package_common(root: Path, output: Path, rebuild=True):
             if output.stat().st_size != old_report['bytes'] or sha256_file(output) != old_report['sha256']:
                 raise RuntimeError('旧公共包与校验报告不一致')
             legacy=[output.name, report_path.name]
-        generation=publication.new_generation()
-        try:
+        with publication.generation() as generation:
             report=_package_common(root,generation / output.name,rebuild)
             publication.publish(generation,[output.name,report_path.name],legacy)
             return report
-        except BaseException:
-            if not publication.current.is_symlink() or publication.current.resolve() != generation:
-                shutil.rmtree(generation,ignore_errors=True)
-            raise
 
 def _package_common(root: Path, output: Path, rebuild=True):
     if rebuild: build_directory(root, root)
@@ -97,7 +91,7 @@ def _package_common(root: Path, output: Path, rebuild=True):
             for name in sorted(names):
                 if name == 'data/library.json':
                     manifest=json.loads((root/name).read_bytes())
-                    manifest['versionIndexes']=[re.sub(r'\.[a-f0-9]{20}(?=\.json$)', '', p) for p in manifest.get('versionIndexes', [])]
+                    manifest['versionIndexes']=[canonical_version_index(path) for path in manifest.get('versionIndexes', [])]
                     manifest.pop('catalogRevision', None)
                     z.writestr(name,json.dumps(manifest,ensure_ascii=False,separators=(',',':')))
                 else:

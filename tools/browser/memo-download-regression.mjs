@@ -1,9 +1,8 @@
-import { chromium } from 'playwright';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const base = new URL(process.argv[2]);
-assert(['127.0.0.1', 'localhost'].includes(base.hostname), 'Use a local browser fixture');
+const base = fixtureUrl();
 const chart = {
   meta: {},
   time: [{ beat: [0, 0, 1], bpm: 120 }],
@@ -32,7 +31,7 @@ const song = {
   },
 };
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_EXECUTABLE });
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 850 }, serviceWorkers: 'block' });
   const errors = [];
@@ -48,7 +47,7 @@ try {
   });
   const memoRequests=[];
   page.on('request', request => { if (/memo-generator\.js/.test(request.url())) memoRequests.push(request.url()); });
-  await page.goto(base.href);
+  await page.goto(base);
   const toggle = page.getByRole('button', { name: '数字谱', exact: true });
   const memoPanel = page.locator('#memoPanel');
   const button = page.getByRole('button', { name: '下载数字谱 TXT' });
@@ -267,7 +266,7 @@ try {
     hasTouch: true, serviceWorkers: 'block' });
   await touch.route('**/data/library.json*', route =>
     route.fulfill({ json: { songs: [song], versions: ['jubeat'] } }));
-  await touch.goto(base.href);
+  await touch.goto(base);
   await touch.locator('#btnWelcomeLibrary').click();
   await touch.locator('#songList button[data-song-id="memo-fixture"]').click();
   await touch.waitForFunction(() => !document.getElementById('btnShare').disabled);

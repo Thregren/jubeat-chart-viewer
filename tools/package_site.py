@@ -6,13 +6,8 @@ import os
 import shutil
 import argparse
 from pathlib import Path, PurePosixPath
-from asset_hash import HASHED_RE, canonical_frontend, is_hashed
+from asset_hash import HASHED_RE as HASHED, canonical_frontend, is_hashed as hashed_path
 from site_transaction import read_site
-
-HASHED = HASHED_RE
-
-def hashed_path(rel: str) -> bool:
-    return is_hashed(rel)
 
 def safe_file(root: Path, rel: str) -> Path:
     path = PurePosixPath(rel)

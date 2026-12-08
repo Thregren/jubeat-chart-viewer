@@ -6,7 +6,7 @@
   const list = document.getElementById('markerList');
   if (!toggle || !list) return;
   const filters = [els.versionFilter, els.sortSelect, els.holdFilter, els.levelFilter, els.difficultyFilter, els.sortDirection];
-  let active = false, saved = null, empty = null;
+  let active = false, closePanel, empty = null;
   const cards = new Map();
   const name = d => `#${String(d.num).padStart(2, '0')} ${d.name || d.id}`;
   const NONE_DESIGN = {id: '', name: '无（仅面板灯）', num: 0};
@@ -98,21 +98,17 @@
     if (on) A.versionLibrary?.setActive(false);
     A.cancelLibrarySearch?.();
     if (on) {
-      saved = {query: els.search.value, placeholder: els.search.placeholder, title: els.search.title,
-        top: els.songList.scrollTop, disabled: filters.map(el => el.disabled)};
-      active = true; els.songList.hidden = true; list.hidden = false;
-      els.search.value = ''; els.search.placeholder = '搜索 Marker / 版本 / 日期…'; els.search.title = '按名称、中文名、日文名、编号、版本或推出日期筛选 Marker';
-      filters.forEach(el => { el.disabled = true; });
+      active = true;
+      closePanel = A.openLibraryPanel(list, filters, '搜索 Marker / 版本 / 日期…',
+        '按名称、中文名、日文名、编号、版本或推出日期筛选 Marker');
       toggle.textContent = '返回选歌'; toggle.setAttribute('aria-pressed', 'true');
       refresh();
     } else {
       active = false;
       for (const card of cards.values()) card.loader?.dispose();
-      cards.clear(); empty = null; list.replaceChildren(); list.hidden = true;
-      els.songList.hidden = false; els.search.value = saved.query; els.search.placeholder = saved.placeholder; els.search.title = saved.title;
-      filters.forEach((el, i) => { el.disabled = saved.disabled[i]; });
+      cards.clear(); empty = null; list.replaceChildren();
       toggle.textContent = '图选 Marker'; toggle.setAttribute('aria-pressed', 'false');
-      A.renderList(saved.top);
+      A.renderList(closePanel());
     }
     A.libraryFilters?.sync();
   }

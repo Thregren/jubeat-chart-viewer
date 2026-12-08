@@ -200,11 +200,17 @@
     // The playback decoder already resolves the chart's BPM and beat anchors.
     // Use the original tempo ticks to avoid accumulating rounding across changes.
     const anchors = [];
+    const tolerance = 2 / rate;
+    let segment = 0;
     for (const tempo of tempos) {
       if (!Number.isSafeInteger(tempo.tick)) throw new Error("原始谱面的 BPM tick 无效");
       const start = tempo.tick / rate;
       const previous = anchors.at(-1);
-      const chartSegment = map.segments.find(s => Math.abs(s.startSec - start) <= 2 / rate);
+      // Both sequences are chronological. Keep the earliest segment within tolerance.
+      while (map.segments[segment]?.startSec < start &&
+          start - map.segments[segment].startSec > tolerance) segment++;
+      const candidate = map.segments[segment];
+      const chartSegment = Math.abs(candidate?.startSec - start) <= tolerance ? candidate : undefined;
       const beat = chartSegment?.startBeat ??
         (previous ? previous.beat + (start - previous.start) * previous.bpm / 60 : map.secToBeat(start));
       const bpm = chartSegment?.bpm ?? 60000000 / tempo.value;

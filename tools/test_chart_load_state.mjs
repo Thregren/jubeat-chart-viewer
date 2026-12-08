@@ -22,7 +22,7 @@ function fixture(fetch,parseNotes=Core.cachedChartParser()) {
   const context={A,els,state,Core,Runtime,chartRequests,fetch,performance,TextDecoder,console:{error(){}},window:{},ctx:null,
     audioUrl:()=> 'song.ogg',chartPath:()=> 'chart.json',pickChart:Core.pickChart,parseNotes:countedParseNotes,
     catalog:{get:key=>cache.get(key),put:(key,value)=>cache.set(key,value)},
-    setCoverHold(){},setPlaying(){},clearAB(){},resetCombo(){},toast(){},layoutCanvas(){},computeDuration:()=>10,fmtTime:String,
+    setCoverHold(){},setPlaying(){},clearAB(){},toast(){},layoutCanvas(){},computeDuration:()=>10,fmtTime:String,
     buildDensity(){densityBuilds++;}};
   vm.runInNewContext(functions+'\nglobalThis.loadChart = loadChart;',context);
   return {state,els,cache,chartRequests,load:()=>context.loadChart('EXT'),counts:()=>({paints,densityBuilds,parseCalls})};
@@ -57,7 +57,9 @@ test('reloading a resident chart reuses its time map and resets mutable render s
   await f.load();
   const first=f.state._parsed;
   first.notes[0].scored=true;
+  const densityBuilds = f.counts().densityBuilds;
   await f.load();
+  assert.equal(f.counts().densityBuilds, densityBuilds + 1);
   assert.notEqual(f.state._parsed,first);
   assert.equal(f.state._parsed.bpmAt,first.bpmAt);
   assert.notEqual(f.state.notes,first.notes);

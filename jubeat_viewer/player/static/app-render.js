@@ -41,40 +41,24 @@
       const n = state.notes[state.noteCursor];
       if (n.t > chartT) break;
       state.noteCursor++;
-      if (n.kind === "tap") {
-        n.state = "flashing";
-        n.flashEnd = n.t + FLASH;
-        state.hitUntil[n.index] = Math.max(state.hitUntil[n.index] || -1, n.flashEnd);
-        bumpCombo();
-        // 打点音交给 sfxTick 提前排程（不再跟着渲染帧走）
-        A.pulseGlow();
-      } else {
-        // 立刻进入 hold。长押的画面（会移动的箭头 / 走廊）全在 app-marker 的
-        // canvas 层按谱面时间画，这里只负责推进状态、连击与打点音。
-        n.state = "holding";
-        state.hitUntil[n.index] = n.t + FLASH;
-        bumpCombo();
-        // hold 的头拍同样要有打点音，同样交给排程器
-        A.pulseGlow();
-      }
+      const headFlash = n.t + FLASH;
+      n.flashEnd = n.kind === "tap" ? headFlash : null;
+      state.hitUntil[n.index] = n.flashEnd == null ? headFlash : Math.max(state.hitUntil[n.index] || -1, headFlash);
+      bumpCombo();
+      A.pulseGlow();
       state.activeNotes.push(n);
     }
 
     for (let i = state.activeNotes.length - 1; i >= 0; i--) {
       const n = state.activeNotes[i];
-      if (n.state === "flashing" && chartT > n.flashEnd) {
-        n.state = "done";
+      if (n.flashEnd != null && chartT > n.flashEnd) {
         state.activeNotes.splice(i, 1);
-      } else if (n.state === "holding" && n.endT != null && chartT >= n.endT) {
-        n.state = "flashing";
+      } else if (n.flashEnd == null && n.endT != null && chartT >= n.endT) {
         n.flashEnd = n.endT + FLASH;
         state.hitUntil[n.index] = n.flashEnd;
-        // 长押的尾判也是一颗 note（实机里 HOLD 的头 / 尾各判定一次、各加一次连击）。
-        // 以前这里只翻状态不加连击，于是「长押多的曲子满连永远差尾巴那几十颗」。
+        // Long holds count twice, once at the head and once at the tail.
         bumpCombo();
         A.pulseGlow();
-      } else if (n.state === "done") {
-        state.activeNotes.splice(i, 1);
       }
     }
   }
@@ -93,16 +77,12 @@
     const padVisual = state.padVisual || (state.padVisual = newPadVisual());
     state.armed.fill(false);
     if (!markerMode) {
-      // 没有 marker 时用「落点前微亮」代替接近动画。
-      // 要看的只有 (mediaT, mediaT + ARM] 这一小段：notes 已按 t 排好，先从
-      // mediaT 二分跳到第一颗未来的音，再往前扫到 ARM 窗口末尾就停。
-      // 以前这里每帧 `for (const n of state.notes)` 扫完整首谱面（上千颗音），
-      // 是暂停/播放时最没意义的一笔固定开销。
+      // Without a marker, light pads shortly before upcoming notes.
       const notes = state.notes;
-      for (let i = Core.firstAfter(notes, mediaT); i < notes.length; i++) {
+      for (let i = Math.max(state.noteCursor, Core.firstAfter(notes, mediaT)); i < notes.length; i++) {
         const n = notes[i];
         if (n.t > mediaT + ARM) break;
-        if (n.state === "pending") state.armed[n.index] = true;
+        state.armed[n.index] = true;
       }
     }
 
@@ -173,28 +153,12 @@
       && A.forcedMediaTime == null && !DEBUG_TIMELINE) {
       return;
     }
-    // 录制模式（pg=1）下的「按需重画」：
-    // 录制脚本用 setFrameTime(t) 把时间钉在某一刻，录一帧大约只要 10 帧/秒，
-    // 而这行守卫不加时 forcedMediaTime 全程非空 → 页面 60fps 一路重画，
-    // 浏览器每合成一帧就要把 1830×1372 的整屏 JPEG 编码一遍推给录制端
-    // （screencast），9 路并行时合成器直接被压满，九成算力白烧。
-    // 现在帧时间没变就不画（seekTo 会 requestPaint，所以每个新时刻照样画一帧）。
-    // 只跳过「画」，rAF 循环本身继续排着：2026-10-05 试过连循环一起停，
-    // 合成器冷下来之后光唤醒就要 ~400ms，部分实例掉到 1 fps，整机吞吐反而更差。
-    if (PAINT_GUARD && !paintDirty && !state.playing && !state.scrubbing
-      && A.forcedMediaTime != null && A.forcedMediaTime === lastPaintedForced) {
+    // Keep the recorder's frame callbacks alive between distinct capture times.
+    if (!paintDirty && !state.playing && !state.scrubbing
+        && A.forcedMediaTime != null && A.forcedMediaTime === lastPaintedForced
+        && (PAINT_GUARD || (PAINT_EVERY > 1 && ++warmTick % PAINT_EVERY !== 0))) {
       state.raf = requestAnimationFrame(updateFrame);
       return;
-    }
-    // 降频保活（pn=N）：帧时间没变时不每帧都画，只隔 N 帧补一张（内容完全一样），
-    // 目的在于把「浏览器 60fps 重画 + 每帧整屏 JPEG」降到 60/N，同时不让管线冷掉。
-    // 时间一变（seekTo 会置 paintDirty）立刻照画，所以录制端要的那一帧永远是最新的。
-    if (PAINT_EVERY > 1 && !paintDirty && !state.playing && !state.scrubbing
-      && A.forcedMediaTime != null && A.forcedMediaTime === lastPaintedForced) {
-      if ((++warmTick) % PAINT_EVERY !== 0) {
-        state.raf = requestAnimationFrame(updateFrame);
-        return;
-      }
     }
     const forceUi = paintDirty || !state.playing || state.scrubbing;
     paintDirty = false;

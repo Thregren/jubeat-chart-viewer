@@ -262,13 +262,21 @@
   }
 
   const audioRequests = transport.requests;
-  function releaseMediaObject() {
-    transport.releaseObject();
+  function clearElementSource() {
+    const el = els.audio;
+    elementSourcePending = false;
+    if (!el.dataset.src) return;
+    el.pause();
+    el.removeAttribute("src");
+    delete el.dataset.src;
+    el.load();
   }
+
   function cancelAudioLoad() {
     clearStreamedSong();
     clearSeekStream();
     clearFetchProgressTimer();
+    clearElementSource();
     transport.cancel();
   }
   function releaseDecodedAudio() { stopBufferSource();backend.buf=null;backend.mode='element';A.metrics=A.metrics||{};A.metrics.audioPCMBytes=0; }
@@ -335,7 +343,7 @@
     } else if (backend.mode === "element") {
       // The source may still be loading after the first handoff. Keep its
       // pending position untouched; loadedmetadata will apply the final rate.
-      syncMediaClockRate();
+      resetMediaClock();
       preservePitch();
       els.audio.playbackRate = rate;
       backend.rate = rate;
@@ -353,15 +361,10 @@
    */
   function bindLoadEvents() {
     const el = els.audio;
-    const refresh = () => {
-      updateLoadMeter();
-    };
     el.addEventListener("loadedmetadata", () => {
       if (backend.mode === 'element' && el.dataset.src === backend.url) {
         elementSourcePending = false;
         if (el.preload === "metadata") audioLoad.pending = false;
-      }
-      if (backend.mode === 'element' && el.dataset.src === backend.url) {
         preservePitch();
         el.playbackRate = selectedRate();
         backend.rate = el.playbackRate;
@@ -371,23 +374,23 @@
         refreshChartDuration();
       }
       flushPendingSeek();
-      refresh();
+      updateLoadMeter();
     });
     el.addEventListener('ratechange', () => {
       if (backend.mode !== 'element' || el.dataset.src !== backend.url) return;
       const nextRate = el.playbackRate || 1;
       backend.rate = nextRate;
-      syncMediaClockRate();
+      resetMediaClock();
       sfxReset();
     });
-    el.addEventListener("progress", refresh);
+    el.addEventListener("progress", updateLoadMeter);
     const onReady = () => {
       audioLoad.buffering = false;
       if (backend.mode === "element" && el.dataset.src === backend.url) {
         audioLoad.pending = false;
       }
       flushPendingSeek();
-      refresh();
+      updateLoadMeter();
     };
     el.addEventListener("canplay", () => {
       onReady();
@@ -398,12 +401,15 @@
       audioLoad.buffering = false;
       if (backend.mode === "element" && el.dataset.src === backend.url) {
         audioLoad.pending = false;
-        resetMediaClock();
-        if (!state.scrubbing) rebuildVisualState(renderMediaTime());
-        sfxReset();
-        adoptSeekBuffer();
+        // For an explicit play(), its promise performs this reset once.
+        if (!pendingElementPlay) {
+          resetMediaClock();
+          if (!state.scrubbing) rebuildVisualState(renderMediaTime());
+          sfxReset();
+          adoptSeekBuffer();
+        }
       }
-      refresh();
+      updateLoadMeter();
     });
     // 「缓冲中」只在**真的要出声**的时候才算数。
     // 预加载阶段的 <audio> 拿不到数据也会发 stalled / waiting（尤其它在跟整首下载
@@ -411,17 +417,17 @@
     const markBuffering = () => {
       if (!state.playing && els.audio.paused) return;
       audioLoad.buffering = true;
-      refresh();
+      updateLoadMeter();
     };
     el.addEventListener("waiting", markBuffering);
     el.addEventListener("stalled", markBuffering);
     el.addEventListener("pause", () => {
       if (!el.seeking) audioLoad.buffering = false;
-      refresh();
+      updateLoadMeter();
     });
     el.addEventListener("emptied", () => {
       audioLoad.buffering = false;
-      refresh();
+      updateLoadMeter();
     });
     el.addEventListener("error", () => {
       if (backend.mode === "element" && el.dataset.src === backend.url) {
@@ -430,7 +436,7 @@
       }
       A.visitors?.event('audio_error',{code:'media_error_'+(el.error?.code||0)});
       audioLoad.buffering = false;
-      refresh();
+      updateLoadMeter();
     });
   }
 
@@ -690,7 +696,7 @@
     const started = performance.now();
     const current = () => audioRequests.current(request) && backend.url === url;
     stopBufferSource();
-    releaseMediaObject();
+    transport.releaseObject();
     backend.buf = null;
     A.metrics=A.metrics || {};A.metrics.audioPCMBytes=0;
     backend.url = url;
@@ -733,9 +739,9 @@
         loadElementSource(url); return false;
       }
       // Metadata probing must not leave another media download alongside fetch.
-      els.audio.pause(); els.audio.removeAttribute('src'); delete els.audio.dataset.src; els.audio.load();
+      clearElementSource();
       audioLoad.pending = false; audioLoad.fetching = true; updateLoadMeter();
-      const res = await fetch(url, { cache: /(?:_hashed|\.[a-f0-9]{20}\.)/.test(url)?"force-cache":"default", signal: request.signal });
+      const res = await fetch(url, { cache: /(?:_hashed|\.[a-f0-9]{20}\.)/.test(url)?"force-cache":"default", signal: request.signal, priority: "high" });
       if (!res.ok) throw new Error(`音源读取失败（${res.status}）`);
       // 读完响应体，边读边报进度（total = 0 表示服务器没给 Content-Length）；
       // 返回的 ArrayBuffer 可以直接喂给 decodeAudioData。
@@ -950,12 +956,6 @@
     audioClock.fresh = -Infinity;
   }
 
-  function syncMediaClockRate() {
-    // A rate transition invalidates the old interpolation slope. Adopt the
-    // measured position directly; only a subsequent sample can arm extrapolation.
-    resetMediaClock();
-  }
-
   function pendingAudioTime() {
     if (pendingRateSeek != null) return pendingRateSeek;
     if (pendingSeek != null && !canSeekNow()) {
@@ -1088,9 +1088,7 @@
       const duration = els.audio.duration;
       const target = Number.isFinite(duration) ? Math.max(0, Math.min(pos, duration)) : pos;
       els.audio.currentTime = target;
-      resetMediaClock();
-      rebuildVisualState(renderMediaTime());
-      sfxReset();
+      resetAfterSeek();
       pendingPlaybackResume?.ready?.();
       return;
     }
@@ -1118,24 +1116,15 @@
     const s = Math.max(0, Math.min(sec, state.duration || 0));
     const off = (Number(els.offset.value) || 0) / 1000;
     const audioT = Math.max(0, s + (state.baseOffset || 0) - off);
+    // 两种后端共用目标锚点，加载过程中交接音源时也能保留跳转位置。
+    backend.anchorPos = Math.max(0, Math.min(audioT, backend.buf?.duration ?? audioT));
     if (backend.mode === "webaudio") {
-      // 直接换一个 BufferSource 从新位置起播：采样级精确，不存在「管线重建」
-      const lim = backend.buf ? backend.buf.duration : audioT;
-      backend.anchorPos = Math.max(0, Math.min(audioT, lim));
       if (state.playing) startBufferAt(backend.anchorPos).catch(() => {});
-    } else {
-      if (elementMediaReady(1)) {
-        const dur = els.audio.duration;
-        els.audio.currentTime = Number.isFinite(dur) ? Math.max(0, Math.min(audioT, dur)) : audioT;
-      }
-      // 位置同时记进 anchorPos：整首下载/解码完成后会切到 WebAudio 后端，
-      // 那边只认 anchorPos，不记的话一切后端位置就跳回 0（深链接、暂停时拖动都会中招）
-      const lim = backend.buf ? backend.buf.duration : audioT;
-      backend.anchorPos = Math.max(0, Math.min(audioT, lim));
+    } else if (elementMediaReady(1)) {
+      const duration = els.audio.duration;
+      els.audio.currentTime = Number.isFinite(duration) ? Math.max(0, Math.min(audioT, duration)) : audioT;
     }
-    resetMediaClock();             // 跳转后先老老实实用原始值，等音频真的推进了再外推
-    sfxReset();
-    rebuildVisualState(renderMediaTime());
+    resetAfterSeek();
     state.lastTimeText = fmtTime(s);
     els.timeNow.textContent = state.lastTimeText;
     A.requestPaint();          // 暂停状态下拖动进度条也要立刻看到新画面
@@ -1283,6 +1272,12 @@
     play();
   }
 
+  function resetAfterSeek() {
+    resetMediaClock();
+    rebuildVisualState(renderMediaTime());
+    sfxReset();
+  }
+
   /**
    * 跳转之后不要立刻 play()：seek 还没落地时 play() 有可能先按旧位置出声，
    * 听起来就是「整体错位」。等 seeked / canplay 之后再播放，并重新锚定打点音。
@@ -1290,17 +1285,14 @@
   function resumeAfterSeek(fallbackMs = 800) {
     if (seekStream) void prepareSeekBuffer();
     cancelSeekCompletion?.(); cancelSeekCompletion=null;
-    if (backend.mode === "webaudio") {       // 没有媒体管线，位置已经精确落好，直接续播
-      sfxReset();
+    if (backend.mode === "webaudio") {       // seekTo 已复位，play 会用新音源重新锚定打点音。
       play();
       return;
     }
     const el = els.audio;
     const generation = audioSession.generation, url = backend.url;
     if (!el.seeking && elementMediaReady(3)) {
-      resetMediaClock();
-      rebuildVisualState(renderMediaTime());
-      sfxReset();
+      resetAfterSeek();
       play();
       return;
     }
@@ -1314,9 +1306,7 @@
           && (el.seeking || !elementMediaReady(minReady))) return;
       cancel();
       if (!audioSession.current(generation) || url !== backend.url || backend.mode !== "element") return;
-      resetMediaClock();
-      rebuildVisualState(renderMediaTime());
-      sfxReset();                       // 位置定了，再按最终位置锚打点音
+      resetAfterSeek();
       play();
     };
     el.addEventListener("seeked", fire);
@@ -1331,10 +1321,10 @@
     if (seekStream) void prepareSeekBuffer();
     cancelSeekCompletion?.(); cancelSeekCompletion=null;
     const el=els.audio,generation=audioSession.generation,url=backend.url;
-    if(backend.mode==='webaudio'||!el.seeking){resetMediaClock();rebuildVisualState(renderMediaTime());sfxReset();return;}
+    if (backend.mode === 'webaudio' || !el.seeking) return;
     let timer;
     const clean=()=>{clearTimeout(timer);el.removeEventListener('seeked',fire);el.removeEventListener('error',clean);if(cancelSeekCompletion===clean)cancelSeekCompletion=null;};
-    const fire=()=>{clean();if(audioSession.current(generation)&&url===backend.url){resetMediaClock();rebuildVisualState(renderMediaTime());sfxReset();A.requestPaint();}};
+    const fire=()=>{clean();if(audioSession.current(generation)&&url===backend.url){resetAfterSeek();A.requestPaint();}};
     el.addEventListener('seeked',fire,{once:true});el.addEventListener('error',clean,{once:true});
     timer=setTimeout(clean,10000);cancelSeekCompletion=clean;
   }

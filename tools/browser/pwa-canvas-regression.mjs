@@ -1,26 +1,12 @@
-import { chromium } from './node_modules/playwright/index.mjs';
+import { launchBrowser, fixtureUrl, pixel8 } from './fixture.mjs';
 import assert from 'node:assert/strict';
 
-const base = process.argv[2];
-if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) {
-  throw new Error('Synthetic localhost site required');
-}
+const base = fixtureUrl();
 
-const browser = await chromium.launch({
-  headless: true,
-  executablePath: process.env.BROWSER_EXECUTABLE || undefined,
-  args: ['--autoplay-policy=no-user-gesture-required'],
-});
+const browser = await launchBrowser({autoplay: true});
 
 try {
-  const context = await browser.newContext({
-    viewport: { width: 412, height: 915 },
-    deviceScaleFactor: 2.625,
-    isMobile: true,
-    hasTouch: true,
-    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
-      + '(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
-  });
+  const context = await browser.newContext(pixel8);
   await context.addInitScript(() => {
     const nativeMatchMedia = window.matchMedia.bind(window);
     window.matchMedia = (query) => {

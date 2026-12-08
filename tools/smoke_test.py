@@ -30,6 +30,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 PLAYER_DIR = REPO / "jubeat_viewer" / "player"
 
+LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 PASS, FAIL = "\033[32m✓\033[0m", "\033[31m✗\033[0m"
 
 
@@ -55,7 +57,7 @@ def free_port() -> int:
 def fetch(url: str, headers: dict | None = None, method: str = "GET"):
     req = urllib.request.Request(url, headers=headers or {}, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with LOCAL_HTTP.open(req, timeout=15) as r:
             return r.status, dict(r.headers), r.read()
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers or {}), e.read()
@@ -75,7 +77,7 @@ def wait_ready(port: int, timeout: float = 25.0) -> bool:
 
 
 def run_suite(base: str, c: Checker, *, label: str, expect_gzip: bool,
-              expect_dev_routes: bool = False) -> dict:
+              expect_dev_routes: bool = False, song_id: str | None = None) -> dict:
     print(f"\n[{label}] {base}")
     status, _, body = fetch(base + "/")
     c.check("首页 200 且是 HTML", status == 200 and b"<!DOCTYPE html>" in body, f"{status}")
@@ -88,29 +90,29 @@ def run_suite(base: str, c: Checker, *, label: str, expect_gzip: bool,
     songs = []
     if ok:
         try:
-            songs = json.loads(body)["songs"]
+            catalog = json.loads(body)
+            songs = list(catalog["songs"])
+            for rel in catalog.get("versionIndexes", []):
+                code, _, part = fetch(base + "/" + urllib.parse.quote(rel))
+                if code != 404:
+                    if code != 200:
+                        raise ValueError(f"{rel} HTTP {code}")
+                    songs.extend(json.loads(part)["songs"])
+            c.check("曲库的曲目 ID 唯一", len({song["id"] for song in songs}) == len(songs))
         except Exception as exc:
             ok = False
             print("    JSON 解析失败:", exc)
     c.check("曲库索引可用", ok and len(songs) > 0, f"{status} {len(songs)} 首")
-    # serve.py 静态直发模式不发 ETag（也不处理 If-None-Match），对 library.json 真正保证的
-    # 缓存契约是 Cache-Control: no-cache；开发服务器才发 ETag。两种模式分别严格断言，不能写恒真式。
-    if expect_gzip:
-        c.check("索引带 ETag（开发服务器）", "ETag" in hdrs,
-                f"{label}: ETag={hdrs.get('ETag')!r}")
-    else:
-        c.check("索引带 Cache-Control: no-cache（静态站点）",
-                hdrs.get("Cache-Control") == "no-cache",
-                f"{label}: Cache-Control={hdrs.get('Cache-Control')!r}")
+    c.check("曲库索引支持缓存校验", bool(hdrs.get("ETag")) and hdrs.get("Cache-Control") == "no-cache")
+    if hdrs.get("ETag"):
+        if expect_dev_routes:
+            time.sleep(1.05)  # 重复请求跨秒仍应使用已安装索引的 ETag
+        status, _, _ = fetch(base + "/data/library.json", {"If-None-Match": hdrs["ETag"]})
+        c.check("ETag 命中返回 304", status == 304, str(status))
     if expect_gzip:
         s2, h2, b2 = fetch(base + "/data/library.json", {"Accept-Encoding": "gzip"})
         c.check("索引支持 gzip", h2.get("Content-Encoding") == "gzip" and len(b2) < len(body),
                 f"{len(b2)}B vs {len(body)}B")
-        tag = h2.get("ETag")
-        if tag:
-            time.sleep(1.05)  # 跨过秒边界，索引未重建时 ETag 仍须稳定
-            s3, _, _ = fetch(base + "/data/library.json", {"If-None-Match": tag})
-            c.check("ETag 命中返回 304", s3 == 304, str(s3))
 
     status, _, body = fetch(base + "/data/markers.json")
     n_markers = 0
@@ -122,9 +124,9 @@ def run_suite(base: str, c: Checker, *, label: str, expect_gzip: bool,
         pass
     c.check("marker 清单", status == 200 and n_markers > 0, f"{status} {n_markers} 个")
 
-    if not songs:
+    song = next((s for s in songs if s.get("charts") and (song_id is None or s["id"] == song_id)), None)
+    if not c.check("找到待测谱面", song is not None, song_id or "曲库没有可测谱面"):
         return {}
-    song = songs[0]
     assets = song.get("assets") or {}
 
     def url_of(rel):
@@ -240,6 +242,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", action="store_true", help="先构建一个 5 首的临时站点")
     ap.add_argument("--site", default=str(REPO / "site"))
+    ap.add_argument("--song", help="指定用于检查谱面和媒体的曲目 ID")
     ap.add_argument("--fixture", action="store_true", help="使用生成的五首测试曲及图片，不依赖私人曲库")
     args = ap.parse_args()
 
@@ -271,7 +274,7 @@ def main() -> int:
             [sys.executable, str(REPO / "tools" / "serve.py"), str(site), "--port", str(port_static)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         if wait_ready(port_static):
-            run_suite(f"http://127.0.0.1:{port_static}", c, label="静态站点", expect_gzip=False)
+            run_suite(f"http://127.0.0.1:{port_static}", c, label="静态站点", expect_gzip=False, song_id=args.song)
         else:
             c.check("静态服务器启动", False, "超时")
 
@@ -284,7 +287,7 @@ def main() -> int:
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             if wait_ready(port_dev, timeout=60):
                 run_suite(f"http://127.0.0.1:{port_dev}", c, label="开发服务器", expect_gzip=True,
-                          expect_dev_routes=True)
+                          expect_dev_routes=True, song_id=args.song)
             else:
                 c.check("开发服务器启动", False, "超时")
     finally:

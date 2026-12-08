@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import zipfile
 REPO=Path(__file__).resolve().parent.parent
@@ -26,16 +25,11 @@ def pack(root,output,version,volume_mib=256,verify_crc=False):
     with publication_lock(output.parent, output.name):
         publication = PackagePublication(output, 'web-packages')
         legacy = legacy_web_names(output)
-        generation = publication.new_generation()
-        try:
+        with publication.generation() as generation:
             manifest = _pack(root,generation,version,volume_mib,verify_crc)
             names = ['packages.json','SHA256SUMS'] + [row['name'] for row in manifest['assets']]
             publication.publish(generation,names,legacy)
             return manifest
-        except BaseException:
-            if not publication.current.is_symlink() or publication.current.resolve() != generation:
-                shutil.rmtree(generation,ignore_errors=True)
-            raise
 
 def _pack(root,output,version,volume_mib,verify_crc):
     data,assets=load_directory(root)

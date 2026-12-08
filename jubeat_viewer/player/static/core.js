@@ -127,7 +127,7 @@
         // 第一个音没有「上一个音」可比。以前这里拿 0 当空档垫进 recent，
         // 于是下一个真实空档必然 ≥ floor，开头就被硬切一句：前两个音都显示 1。
         const gapBeats = lastT === null ? null : ((n.t - lastT) * bpmAt(lastT)) / 60;
-        if (gapBeats !== null && recent.length) {
+        if (gapBeats !== null && gapBeats >= floor && recent.length) {
           const sorted = [...recent].sort((a, b) => a - b);
           const mid = sorted.length >> 1;
           // 偶数长度取中间两数的平均（PHRASE_LOOKBACK=8 恒为偶数，旧写法取的是
@@ -135,7 +135,7 @@
           const med = sorted.length % 2
             ? sorted[mid]
             : (sorted[mid - 1] + sorted[mid]) / 2;
-          if (gapBeats >= Math.max(mult * med, floor)) {
+          if (gapBeats >= mult * med) {
             seq = 0;
             // 换气后这一句的节奏另算：不清空就会拿上一句的密集节奏当基准，
             // 新句子第二个音又会被判成「变稀疏」再切一刀（长段之后的 1、2 会变成 1、1）
@@ -155,27 +155,26 @@
       n.group = group;
     }
     // 同一批（共用同一个数字）有几个 note：≥2 就是要一起按的，数字上会加光晕
-    const groupSize = new Map();
-    for (const n of notes) groupSize.set(n.group, (groupSize.get(n.group) || 0) + 1);
-    for (const n of notes) n.groupSize = groupSize.get(n.group) || 1;
-
-    // 同押光晕用主色还是副色：密的地方相邻两批交替上色，稀疏的地方一律主色
     const chords = [];
-    for (const n of notes) {
-      if (!chords.length || chords[chords.length - 1].group !== n.group) {
-        chords.push({ group: n.group, t: n.t, size: n.groupSize });
+    for (let start = 0; start < notes.length;) {
+      let end = start + 1;
+      while (end < notes.length && notes[end].group === notes[start].group) end++;
+      const size = end - start;
+      for (let i = start; i < end; i++) {
+        notes[i].groupSize = size;
+        notes[i].glowSlot = 0;
+      }
+      if (size >= 2) chords.push(start);
+      start = end;
+    }
+    // Only odd-numbered chord indices can use the alternate glow color.
+    for (let i = 1; i < chords.length; i += 2) {
+      const start = chords[i], t = notes[start].t;
+      if (t - notes[chords[i - 1]].t <= GLOW_DENSE_GAP ||
+          (i + 1 < chords.length && notes[chords[i + 1]].t - t <= GLOW_DENSE_GAP)) {
+        for (let j = start; j < start + notes[start].groupSize; j++) notes[j].glowSlot = 1;
       }
     }
-    const chordGroups = chords.filter((c) => c.size >= 2);
-    const glowSlot = new Map();
-    chordGroups.forEach((c, i) => {
-      const prev = chordGroups[i - 1];
-      const next = chordGroups[i + 1];
-      const dense = (prev && c.t - prev.t <= GLOW_DENSE_GAP)
-        || (next && next.t - c.t <= GLOW_DENSE_GAP);
-      glowSlot.set(c.group, dense ? i % 2 : 0);
-    });
-    for (const n of notes) n.glowSlot = glowSlot.get(n.group) || 0;
   }
 
   // Display precision is independent from the tempo map used for note timing.
@@ -242,8 +241,8 @@
         continue;
       }
       if (raw.index == null) continue;
-      const t = map.beatToSec(beatToFloat(raw.beat));
       const startBeat = beatToFloat(raw.beat);
+      const t = map.beatToSec(startBeat);
       let endT = null;
       let endBeat = null;
       if (raw.endbeat != null) {
@@ -272,8 +271,7 @@
         // 于是每个长押都凭空多出一个亮着的键（密集长押的曲子看着像多了几十个 note）。
         tailTip: tip,
         kind: endT != null ? "hold" : "tap",
-        state: "pending", // pending | flashing | holding | done
-        flashEnd: 0,
+        flashEnd: null,
       });
     }
     notes.sort((a, b) => a.t - b.t);
@@ -281,8 +279,7 @@
 
     numberNotes(notes, map.bpmAt, opts);
 
-    const bpms = timeEvents.map((e) => e.bpm).filter((b) => b > 0);
-    const baseBpm = bpms.length ? bpms[0] : 0;
+    const baseBpm = timeEvents.find(e => e.bpm > 0)?.bpm ?? 0;
 
     return {
       notes,
@@ -333,12 +330,13 @@
    * false 时「t == sec 还没过」（firstAtOrAfter）。以前三个文件各写一遍这个循环，
    * 而且条件一个用 `<`、一个用 `<=`，改一处口径就会悄悄漂移 —— 所以只留这一份。
    */
-  function firstIndexPast(notes, sec, strict) {
+  function firstIndexPast(notes, sec, strict, offset = 0) {
     let lo = 0;
     let hi = notes.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (strict ? notes[mid].t <= sec : notes[mid].t < sec) lo = mid + 1;
+      const time = notes[mid].t + offset;
+      if (strict ? time <= sec : time < sec) lo = mid + 1;
       else hi = mid;
     }
     return lo;
@@ -372,7 +370,7 @@
 
   // 「哪些长押的尾判在哪里」在整首谱面的生命周期里不会变，算一次记下就够了。
   // 正常路径上这个数组由 parseNotes() 一起给出（见 loadChart）；这里的 WeakMap 是
-  // 兜底，让直接调 rebuildNoteStates() 的调用方（例如 node 单测）也拿到同样的结果。
+  // 兜底，让直接调用 countPassed() 时也可以复用尾判时刻。
   const holdEndsCache = new WeakMap();
   function holdEndsOf(notes) {
     let ends = holdEndsCache.get(notes);
@@ -400,87 +398,59 @@
     return cursor + countAtMost(Array.isArray(holdEnds) ? holdEnds : holdEndsOf(notes), sec);
   }
 
-  /**
-   * 拖动 / 跳转之后重建 note 状态（不碰 DOM，纯函数，方便 node 测试）。
-   *
-   * 背景：以前是「每次跳转都扫完整首谱面」——歌一长就是上千颗音，拖动进度条
-   * 时每帧都做一遍，还会顺手 filter 出一个上千元素的新数组。这里是增量版：
-   * 只重算「这一刻真正需要改」的那些 note。
-   *
-   * 需要重算的三类 note：
-   *   1. [prevCursor, cursor) —— 这一帧真正跨过的那几颗（往前拖）/ 重新变成
-   *      「未来」的那几颗（往回拖，要复位成 pending）
-   *   2. [spanStart, cursor) —— 此刻还亮着 / 还长押着的：tap 在 FLASH 窗口内，
-   *      hold 在 maxHold 内，取两者较大值往回找起点
-   *   3. prevActive —— 上一次「活跃集合」里的 note。它们可能已经过期
-   *      （长押收尾、闪灯结束），必须被重新判成 done；少了这一步就会留下
-   *      一颗永远亮着的灯（这也是最容易被忽略的那一类）。
-   *
-   * 不在这三类里的 note 状态一定已经是对的：第一次重建之后，它们只可能是
-   * done（已经过去）或 pending（还没到），不会再变。于是连续拖动时每次只动
-   * 「手边那几颗」。
-   *
-   * 返回给调用方落地：updates / active / padHits / padHolds / cursor / passed。
-   * updates 里带的是 note 对象本身（不是下标），调用方直接改状态就行。
-   */
-  function rebuildNoteStates(notes, prevCursor, prevActive, chartT, opts = {}) {
-    const flash = Number.isFinite(opts.flash) ? opts.flash : 0.14;
-    const maxHold = Number.isFinite(opts.maxHold) ? opts.maxHold : 0;
-    const back = Math.max(flash, maxHold);
-    const cursor = firstAfter(notes, chartT);
-    const spanStart = back > 0 ? firstAfter(notes, chartT - back) : cursor;
-    const lo = Math.max(0, Math.min(prevCursor, cursor, spanStart));
-    const hi = Math.max(prevCursor, cursor);
-
-    const updates = [];   // {note, state, flashEnd?}
-    const active = [];    // 还亮着 / 还长押着的 note
-    const padHits = [];   // {pad, until}
-    const padHolds = [];  // {pad, from, to}
-    const seen = new Set();
-
-    const visit = (n) => {
-      if (seen.has(n)) return;
-      seen.add(n);
-      const state = noteStateAt(n, chartT, flash);
-      const flashEnd = state === "flashing" ? n.t + flash : null;
-      updates.push({ note: n, state, flashEnd });
-      if (state === "flashing") {
-        active.push(n);
-        padHits.push({ pad: n.index, until: flashEnd });
-      } else if (state === "holding") {
-        active.push(n);
-        padHolds.push({ pad: n.index, from: n.t, to: n.endT });
-      }
-    };
-
-    for (let i = lo; i < hi; i++) visit(notes[i]);
-    if (prevActive) {
-      for (const n of prevActive) visit(n);
+  // Entries are sorted by start. Each midpoint stores its subtree's latest end.
+  function indexIntervals(entries, startKey, endKey) {
+    const maxEnds = new Float64Array(entries.length);
+    function build(lo, hi) {
+      if (lo >= hi) return -Infinity;
+      const mid = (lo + hi) >>> 1;
+      return maxEnds[mid] = Math.max(entries[mid][endKey], build(lo, mid), build(mid + 1, hi));
     }
-
-    // passed 里带上了「已经收尾的长押」：拖动到长押尾巴之后，总连击要跟着多算一颗
-    // （head 和 tail 各算一颗 note，见 countPassed）。
-    return {
-      cursor,
-      passed: countPassed(notes, chartT, cursor, opts.holdEnds),
-      updates,
-      active,
-      padHits,
-      padHolds,
+    build(0, entries.length);
+    return (from, to, minEnd, append) => {
+      function visit(lo, hi) {
+        if (lo >= hi) return;
+        const mid = (lo + hi) >>> 1;
+        if (maxEnds[mid] < minEnd) return;
+        const entry = entries[mid];
+        const start = entry[startKey];
+        if (start >= from) visit(lo, mid);
+        if (start >= from && start <= to && entry[endKey] >= minEnd) append(entry);
+        if (start <= to) visit(mid + 1, hi);
+      }
+      visit(0, entries.length);
     };
   }
 
-  /**
-   * 某一时刻这颗 note 该处于什么状态。
-   * 就是旧版 rebuildVisualState 里那段 if/else 的原文，抽出来让「范围内的」
-   * 和「上一帧活跃的」两批 note 走同一条判定，不会出现两套规则对不上的情况。
-   */
-  function noteStateAt(n, chartT, flash) {
-    if (n.t > chartT) return "pending";
-    if (n.kind === "hold" && n.endT != null) {
-      return chartT < n.endT ? "holding" : "done";
+  const chartHoldIndexes = new WeakMap();
+  function chartHolds(notes) {
+    let index = chartHoldIndexes.get(notes);
+    if (!index) {
+      index = indexIntervals(notes.filter(n => n.kind === "hold" && Number.isFinite(n.endT)), "t", "endT");
+      chartHoldIndexes.set(notes, index);
     }
-    return chartT < n.t + flash ? "flashing" : "done";
+    return index;
+  }
+
+  // The cursor tracks passed heads. Only notes still lit or held need state on seek.
+  function visitActiveNotes(notes, chartT, flash, visit) {
+    const cursor = firstAfter(notes, chartT);
+    const recent = Math.min(cursor, firstIndexPast(notes, chartT, true, flash));
+    if (recent > 0) {
+      const recentStart = notes[recent]?.t ?? Infinity;
+      chartHolds(notes)(-Infinity, recentStart, chartT, note => {
+        if (note.t < recentStart && note.endT > chartT) visit(note, null);
+      });
+    }
+    for (let i = recent; i < cursor; i++) {
+      const note = notes[i];
+      if (note.kind === "hold" && note.endT != null) {
+        if (note.endT > chartT) visit(note, null);
+      } else {
+        visit(note, note.t + flash);
+      }
+    }
+    return cursor;
   }
 
   /**
@@ -552,8 +522,9 @@
     firstAfter,
     firstAtOrAfter,
     countPassed,
-    rebuildNoteStates,
-    noteStateAt,
+    indexIntervals,
+    chartHolds,
+    visitActiveNotes,
     abTap,
     GLOW_DENSE_GAP,
     PHRASE_BREAK_MULT,

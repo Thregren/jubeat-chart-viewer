@@ -47,7 +47,6 @@
       fontStrings.set(key, font);
     }
     if (ctx.font !== font) ctx.font = font;
-    return font;
   }
   let canvasW = 0;
   let canvasH = 0;
@@ -464,7 +463,7 @@
   }
 
   function burstFrameUrls(design) {
-    const tier = tierOf(design, 4);
+    const tier = tierOf(design);
     if (!tier) return [];
     if(design.atlases?.["H"+tier])return [markerUrl(design.atlases["H"+tier].file)];
     const urls = [];
@@ -694,38 +693,10 @@
     }
   }
 
-  let holdSource = null;
-  let holdNotes = [];
-  let holdEndBlocks = [];
-  const HOLDS_PER_BLOCK = 32;
-  function chartHolds() {
-    if (holdSource !== state.notes) {
-      holdSource = state.notes;
-      holdNotes = state.notes.filter((note) => note.kind === "hold");
-      holdEndBlocks = new Float64Array(Math.ceil(holdNotes.length / HOLDS_PER_BLOCK));
-      holdEndBlocks.fill(-Infinity);
-      for (let i = 0; i < holdNotes.length; i++) {
-        const end = holdNotes[i].endT;
-        if (!Number.isFinite(end)) continue;
-        const block = Math.floor(i / HOLDS_PER_BLOCK);
-        holdEndBlocks[block] = Math.max(holdEndBlocks[block], end);
-      }
-    }
-    return holdNotes;
-  }
-
-  function* holdsInWindow(lo, hi, minEnd) {
-    const notes = chartHolds();
-    let i = Core.firstAtOrAfter(notes, lo);
-    while (i < notes.length && notes[i].t <= hi) {
-      const block = Math.floor(i / HOLDS_PER_BLOCK);
-      if (holdEndBlocks[block] < minEnd) {
-        i = (block + 1) * HOLDS_PER_BLOCK;
-        continue;
-      }
-      const note = notes[i++];
-      if (note.endT >= minEnd) yield note;
-    }
+  function holdsInWindow(lo, hi, minEnd) {
+    const holds = [];
+    Core.chartHolds(state.notes)(lo, hi, minEnd, note => holds.push(note));
+    return holds;
   }
 
   function* markerNotesInWindow(lo, hi, holdBack) {
@@ -779,20 +750,6 @@
       .join(",");
   }
 
-  /** 终点格（被按住那格）的填充色：跟着「同押光晕」的主色走
-   *  （实机里长押格的颜色也随乐段变，这里用它做可配置的替代） */
-  function holdTint() {
-    return glowRgb(0);
-  }
-
-  /** 终点格是「被按住的格子」：实机里整格提亮到约两倍底色、只留一点点染色。
-   *  我们的底色比实机深，所以把主色往白里调淡再用，避免整格糊成一块艳蓝。
-   *  结果随配色对一起缓存（glowPair 里算），不必每帧 split / join。 */
-  function holdTintLight() {
-    glowPair();
-    return holdTintCache[0];
-  }
-
   /** 长押两端在 4×4 面板上的格位；斜向（本家没这种东西）返回 null */
   function holdCells(note) {
     const head = note.index;
@@ -828,7 +785,7 @@
     const angle = vertical ? (sign > 0 ? 0 : Math.PI) : (sign > 0 ? -Math.PI / 2 : Math.PI / 2);
     const ox = vertical ? tailRect.x + tailRect.w / 2 : (sign > 0 ? tailRect.x : tailRect.x + tailRect.w);
     const oy = vertical ? (sign > 0 ? tailRect.y : tailRect.y + tailRect.h) : tailRect.y + tailRect.h / 2;
-    return { tailRect, headRect, vertical, along, cross, pitch, angle, ox, oy };
+    return { tailRect, headRect, along, cross, pitch, angle, ox, oy };
   }
 
   function padClipRadius(rect) {
@@ -1085,8 +1042,7 @@
     const apexY = backY + arrowH;
     // 移动箭头在命中前保持半格大小，命中后开始移动和放大。
     const lightBeam = started ? 1 : HOLD_PRE_BEAM;
-    const tint = holdTint();
-    const tintLight = holdTintLight();
+    const tint = glowRgb();
 
     // 同一对按键共享走廊裁切路径，移动箭头仍使用当前时刻的位置。
     if (f.clip) ctx.clip(f.clip);
@@ -1097,7 +1053,7 @@
     }
 
     // —— 终点格：整格提亮（实机里就是「被按住那一格」的亮面板）+ 一枚固定的 V ——
-    ctx.fillStyle = `rgba(${tintLight}, ${0.20 * lightBeam})`;
+    ctx.fillStyle = `rgba(${holdTintLight}, ${0.20 * lightBeam})`;
     ctx.fillRect(-hw, headNear, w, along);
 
     // —— 走廊光束：从箭尖到终点格后沿，由上面的合并裁切挡住格子缝 ——
@@ -1119,12 +1075,16 @@
     ctx.restore();
   }
 
+  function markerAnimationRate() {
+    const rate = A.effectivePlaybackRate?.() ?? Number(els.rate?.value);
+    return window.JubeatRuntime.markerRate(rate, !!els.markerNormalSpeed?.checked);
+  }
+
   /** 官方长押的全部画面：终点格 V + 走廊光束 + 起点格 V + 移动箭头 */
-  function drawHoldArrows(chartT) {
+  function drawHoldArrows(chartT, animationRate) {
     if (!ctx || !state.padRects || state.padRects.length < 16) return;
     const notes = state.notes;
     if (!notes.length) return;
-    const animationRate = (window.JubeatRuntime?.markerRate?.((A.effectivePlaybackRate?.() ?? Number(els.rate?.value)), !!els.markerNormalSpeed?.checked) || 1);
     const holdPre = HOLD_PRE * animationRate;
     const holdPost = HOLD_POST * animationRate;
     const maxHold = (state._parsed && state._parsed.maxHold) || 0;
@@ -1260,7 +1220,7 @@
   let glowPairValue = null;
   let glowPairCached = null;            // 第一次 glowPair() 时按 select 的当前值填上
   const glowRgbCache = ["", ""];        // slot → "r,g,b"
-  const holdTintCache = ["", ""];       // slot → 往白里调淡后的 "r,g,b"
+  let holdTintLight;
 
   /**
    * 当前选中的光晕配色对。
@@ -1276,10 +1236,9 @@
       glowPairValue = raw;
       const i = Number(raw);
       glowPairCached = GLOW_PAIRS[Number.isFinite(i) ? Math.max(0, Math.min(GLOW_PAIRS.length - 1, i)) : 0];
-      for (let slot = 0; slot < 2; slot++) {
-        glowRgbCache[slot] = hexRgb(slot ? glowPairCached.alt : glowPairCached.main);
-        holdTintCache[slot] = lightenRgb(glowRgbCache[slot]);
-      }
+      glowRgbCache[0] = hexRgb(glowPairCached.main);
+      glowRgbCache[1] = hexRgb(glowPairCached.alt);
+      holdTintLight = lightenRgb(glowRgbCache[0]);
     }
     return glowPairCached;
   }
@@ -2075,15 +2034,12 @@
     drawComboOverlay(state.combo);     // 连击在 marker 下面：marker 会压住它（和游戏一致）
     // 长押（官方「会移动的箭头」）画在 marker 下面：它不属于任何一张 marker 素材，
     // 就算设成「无（仅面板灯）」也要画，所以放在 design 的早退之前。
-    drawHoldArrows(chartT);
+    const animationRate = markerAnimationRate();
+    drawHoldArrows(chartT, animationRate);
 
     numberCount = 0;
     const design = markerCfg.design;
-    if (!design || !state.notes.length) {
-      drawMarkerOverlays(chartT);
-      return;
-    }
-    const tier = tierOf(design, 4);            // PERFECT 档；缺档自动回落最高可用档
+    const tier = design && state.notes.length && tierOf(design); // PERFECT 或最高可用档
     if (!tier) {
       drawMarkerOverlays(chartT);
       return;
@@ -2095,7 +2051,6 @@
     const early = timing.earlyMs, late = timing.lateMs;
     const hPer = timing.burstMs ? timing.burstMs / hFrames : timing.hFrameMs;
     // Delta is in chart seconds; dividing by rate gives normal real-time animation.
-    const animationRate = (window.JubeatRuntime?.markerRate?.((A.effectivePlaybackRate?.() ?? Number(els.rate?.value)), !!els.markerNormalSpeed?.checked) || 1);
     const earlySec = (early * animationRate) / 1000;
     const lateSec = (Math.min(late, hFrames * hPer) * animationRate) / 1000;
     // 长押时长本身已是谱面时间，不能随动画速度缩短，否则慢速播放时会提前隐藏。
@@ -2193,7 +2148,7 @@
       firstCueBatch = window.JubeatFirstMarker.firstBatch(state.notes, true);
     }
     if (!firstCueBatch.length) return;
-    const rate = (window.JubeatRuntime?.markerRate?.((A.effectivePlaybackRate?.() ?? Number(els.rate?.value)), !!els.markerNormalSpeed?.checked) || 1);
+    const rate = markerAnimationRate();
     const early = window.JubeatRuntime.markerTiming(markerCfg.design, markerCfg).earlyMs;
     const lead = markerCfg.design ? Math.max(0, -early * rate / 1000) : 0.5167 * rate;
     // 音符已在当前渲染帧进入 MA 时，不让预告覆盖它（含被夹到 0 的早首音）。
@@ -2272,7 +2227,6 @@
   function clearMarkerChart() {
     // Disabled overlays never rebuild their caches. Explicitly release their
     // chart references on selection changes, while keeping reusable sprites.
-    holdSource=null;holdNotes=[];holdEndBlocks=[];
     numberCacheNotes=null;numberCache=null;
     rhythmNotes=noteRhythmColors=firstCueNotes=null;firstCueBatch=[];
     numbers.length=frames.length=0;numberCount=frameCount=0;
@@ -2316,7 +2270,7 @@
     clearMarkerChart,
     markerPreviewSources(design) {
       const sources = [];
-      const tier = tierOf(design, 4);
+      const tier = tierOf(design);
       // Stealth's approach frames are intentionally invisible; show its version's judgement art.
       if (Number(design.num) === 25 && tier) {
         sources.push(frameUrl(design, `H${tier}`, Math.floor(Number(design.h[tier]) / 2)));

@@ -65,3 +65,15 @@ test('reject URL syntax before fetching any version index', async () => {
     assert.equal(calls, 0);
   }
 });
+
+test('catalog validation checks song IDs across all installed partitions and the root', async () => {
+  const indexes = ['data/versions/a.json', 'data/versions/b.json'];
+  const index = {format: F, versions: [], songs: [song]};
+  for (const [paths, songs] of [[indexes, []], [indexes.slice(0, 1), [song]]]) {
+    await assert.rejects(D.loadCatalog({format: F, versionIndexes: paths, songs},
+      async () => index, R.safePath, {validate: R.validateLibrary}), /重复曲目/);
+  }
+  const result = await D.loadCatalog({format: F, versionIndexes: indexes, songs: []},
+    async path => path === indexes[0] ? index : null, R.safePath, {validate: R.validateLibrary});
+  assert.deepEqual(result.songs, [song]);
+});

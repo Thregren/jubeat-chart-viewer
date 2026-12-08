@@ -75,8 +75,15 @@ class PackagePublication:
         finally:
             shutil.rmtree(probe_dir)
 
-    def new_generation(self):
-        return Path(tempfile.mkdtemp(prefix='generation-', dir=self.releases))
+    @contextmanager
+    def generation(self):
+        stage = Path(tempfile.mkdtemp(prefix='generation-', dir=self.releases))
+        try:
+            yield stage
+        except BaseException:
+            if not self.current.is_symlink() or self.current.resolve() != stage.resolve():
+                shutil.rmtree(stage, ignore_errors=True)
+            raise
 
     def initialize_legacy(self, names):
         if self.current.is_symlink():
@@ -88,18 +95,13 @@ class PackagePublication:
         names = [plain_name(name) for name in names]
         if not names:
             return
-        legacy = self.new_generation()
-        try:
+        with self.generation() as legacy:
             for name in names:
                 source = self.parent / name
                 if source.is_symlink() or not source.is_file():
                     raise RuntimeError('旧包文件缺失或已被替换：' + name)
                 snapshot_file(source, legacy / name)
             atomic_link(os.path.relpath(legacy, self.parent), self.current, directory=True)
-        except BaseException:
-            if not self.current.is_symlink():
-                shutil.rmtree(legacy)
-            raise
 
     def publish(self, generation: Path, names: list[str], legacy_names: list[str]):
         names = list(dict.fromkeys(plain_name(name) for name in names))
@@ -115,7 +117,7 @@ class PackagePublication:
                     raise RuntimeError('输出路径已被其他链接占用：' + name)
             elif dest.exists() and name not in legacy_names:
                 raise RuntimeError('输出路径已被其他文件占用：' + name)
-            elif dest.exists() or not dest.is_symlink():
+            else:
                 atomic_link(expected, dest)
         atomic_link(os.path.relpath(generation, self.parent), self.current, directory=True)
 

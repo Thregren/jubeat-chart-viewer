@@ -64,7 +64,7 @@ def build_share_pages(library, out, base_url='https://ub.thregren.world/', versi
     viewer = template.read_text(encoding='utf-8')
     if 'id="app"' not in viewer or 'id="panel"' not in viewer:
         raise ValueError('分享模板必须是完整查看器入口')
-    viewer = re.sub(r'((?:src|href)=["\'])static/', lambda m: m[1] + html.escape(base_url, quote=True) + 'static/', viewer)
+    viewer = re.sub(r'((?:src|href)=["\'])(static/|data/library\.json)', lambda m: m[1] + html.escape(base_url, quote=True) + m[2], viewer)
     records, seen = [], {}
     try:
         from PIL import Image, ImageOps

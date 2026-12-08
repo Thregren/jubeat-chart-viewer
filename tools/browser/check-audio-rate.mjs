@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { launchBrowser } from './fixture.mjs';
 import fs from "node:fs";
 
 const base = process.env.JUBEAT_PREVIEW_URL || "http://127.0.0.1:18767/";
@@ -13,11 +13,7 @@ const edge = process.env.BROWSER_EXECUTABLE
   || (fs.existsSync(edgePath) ? edgePath : chromePath);
 const rates = ["1.25", "0.5", "2", "0.75", "1", "0.25", "1.5", "1"];
 
-const browser = await chromium.launch({
-  headless: true,
-  executablePath: edge,
-  args: ["--autoplay-policy=no-user-gesture-required"],
-});
+const browser = await launchBrowser({autoplay: true, executablePath: edge});
 
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

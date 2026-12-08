@@ -75,15 +75,6 @@ public final class SiteStore {
         return new File(dir, "index.html").isFile() && new File(dir, "data/library.json").isFile();
     }
 
-    public static long sizeOf(File dir) {
-        if (dir == null || !dir.isDirectory()) return 0;
-        File[] kids = dir.listFiles();
-        if (kids == null) return 0;
-        long n = 0;
-        for (File f : kids) n += f.isDirectory() ? sizeOf(f) : f.length();
-        return n;
-    }
-
     public static String human(long n) {
         if (n < 1024) return n + " B";
         double v = n / 1024.0;

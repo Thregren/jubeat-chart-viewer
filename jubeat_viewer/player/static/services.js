@@ -84,7 +84,6 @@
     constructor(cache = new Map()) {
       this.cache = cache; this.sizes = new Map(); this.bytes = 0;
       this.libraryRequests = new Runtime.RequestScope(); this.chartRequests = new Runtime.RequestScope();
-      this.ready = null;
     }
     clear() { this.cache.clear(); this.sizes.clear(); this.bytes = 0; }
     get(key) {

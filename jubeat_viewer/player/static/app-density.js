@@ -334,11 +334,6 @@
     return Math.min(state.duration || dur, ratio * dur);
   }
 
-  function resetCombo() {
-    state.combo = 0;
-    state.maxCombo = 0;
-  }
-
   function bumpCombo() {
     state.combo++;
     if (state.combo > state.maxCombo) state.maxCombo = state.combo;
@@ -354,11 +349,8 @@
     if (!state.notes.length) return "—";
     const from = Math.max(0, sec - INFO_WINDOW / 2);
     const to = from + INFO_WINDOW;
-    // state.notes 按时间有序：从窗口起点（含）二分跳到第一颗，再顺序数到窗口终点。
-    // 二分在 core.js（node 可测），这里不再内联一份。
     const notes = state.notes;
-    let n = 0;
-    for (let i = Core.firstAtOrAfter(notes, from); i < notes.length && notes[i].t < to; i++) n++;
+    const n = Core.firstAtOrAfter(notes, to) - Core.firstAtOrAfter(notes, from);
     return `${fmtTime(from)}–${fmtTime(to)} ${n} note`;
   }
 
@@ -424,7 +416,6 @@
     layoutDensity,
     drawDensity,
     densitySeekFromEvent,
-    resetCombo,
     bumpCombo,
     bucketInfo,
     tapAB,

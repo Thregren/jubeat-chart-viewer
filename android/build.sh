@@ -91,13 +91,10 @@ mkdir -p "$WORK/assets/www/static" "$WORK/classes" "$WORK/gen" "$DIST"
 
 # 1) 前端铺进 assets —— 直接从仓库源文件拿，不在仓库里再存一份副本
 cp "$REPO/jubeat_viewer/player/static/index.html" "$WORK/assets/www/index.html"
-for f in "$REPO/jubeat_viewer/player/static"/*; do
-  b="$(basename "$f")"
-  case "$b" in
-    index.html|*.py|*.pyc|.DS_Store) continue ;;
-  esac
-  cp "$f" "$WORK/assets/www/static/$b"
-done
+# Copy the flat runtime assets in batches. Stories are already split by song.
+find "$REPO/jubeat_viewer/player/static" -maxdepth 1 -type f \
+  ! -name '.*' ! -name index.html ! -name '*.py' ! -name '*.pyc' ! -name background-stories-data.js \
+  -exec sh -c 'cp "$@" "$0"' "$WORK/assets/www/static" {} +
 echo "  前端：$(( $(find "$WORK/assets" -type f | wc -l | tr -d ' ') )) 个文件"
 
 # 2) 资源 + 清单 → 未签名的 APK（同时生成 R.java）
@@ -122,7 +119,7 @@ paths=[p for root in sys.argv[1:3] for p in Path(root).rglob('*.java')]
 Path(sys.argv[3]).write_text(''.join(json.dumps(str(p),ensure_ascii=False)+'\n' for p in paths))
 PY
 "$JAVAC" -source 8 -target 8 -nowarn -Xlint:-options \
-  -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+  -bootclasspath "$ANDROID_JAR:$BT/core-lambda-stubs.jar" \
   -d "$WORK/classes" @"$WORK/sources.txt"
 
 # 4) class → dex（安卓 5.0 起，单 dex 足够）

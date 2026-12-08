@@ -1,10 +1,27 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {COPYFILE_EXCL} = require('node:fs').constants;
 
 const identity = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs.toString(), stat.ctimeNs.toString()].map(String);
-async function fileIdentity(file) { return identity(await fs.stat(file, {bigint: true})); }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+async function fileIdentities(files, snapshot, copy = false) {
+  const result = [];
+  for (let start = 0; start < files.length; start += 32) {
+    const batch = files.slice(start, start + 32);
+    const rows = await Promise.allSettled(batch.map(async ([name, source]) => {
+      const file = snapshot ? path.join(snapshot, name) : source;
+      if (copy) await fs.copyFile(source, file, COPYFILE_EXCL);
+      return [name, identity(await fs.stat(file, {bigint: true}))];
+    }));
+    for (const row of rows) {
+      if (row.status === 'rejected') throw row.reason;
+      result.push(row.value);
+    }
+  }
+  return result;
+}
 
 // Metadata checks are asynchronous; unchanged snapshots never reread asset bodies.
 // ctime also catches same-size edits whose mtime was restored deliberately.
@@ -19,8 +36,7 @@ async function stageFrontend(source, cacheRoot) {
       files.push([path.join('static', entry.name), path.join(sourceStatic, entry.name)]);
     }
   }
-  const identities = [];
-  for (const [name, file] of files) identities.push([name, await fileIdentity(file)]);
+  const identities = await fileIdentities(files);
   const signature = crypto.createHash('sha256').update(JSON.stringify([source, identities])).digest('hex');
   await fs.mkdir(cacheRoot, {recursive: true});
   for (const name of await fs.readdir(cacheRoot)) {
@@ -29,30 +45,16 @@ async function stageFrontend(source, cacheRoot) {
     try {
       const manifest = JSON.parse(await fs.readFile(path.join(candidate, '.complete'), 'utf8'));
       if (!manifest || manifest.signature !== signature || !Array.isArray(manifest.files) || manifest.files.length !== files.length) continue;
-      let valid = true;
-      for (let i = 0; i < files.length; i++) {
-        if (!Array.isArray(manifest.files[i]) || manifest.files[i].length !== 2) { valid = false; break; }
-        const [relative, expected] = manifest.files[i];
-        if (relative !== files[i][0] || !same(await fileIdentity(path.join(candidate, relative)), expected)) { valid = false; break; }
-      }
-      if (valid) return candidate;
+      if (same(manifest.files, await fileIdentities(files, candidate))) return candidate;
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(error.code) && !(error instanceof SyntaxError)) throw error;
     }
   }
   const stage = await fs.mkdtemp(path.join(cacheRoot, signature + '-'));
   try {
-    const cached = [];
-    for (let i = 0; i < files.length; i++) {
-      const [name, file] = files[i], dest = path.join(stage, name);
-      await fs.mkdir(path.dirname(dest), {recursive: true});
-      await fs.copyFile(file, dest, require('node:fs').constants.COPYFILE_EXCL);
-      if (!same(await fileIdentity(file), identities[i][1])) throw Error('Frontend source changed while staging');
-      cached.push([name, await fileIdentity(dest)]);
-    }
-    for (let i = 0; i < files.length; i++) {
-      if (!same(await fileIdentity(files[i][1]), identities[i][1])) throw Error('Frontend source changed while staging');
-    }
+    await fs.mkdir(path.join(stage, 'static'));
+    const cached = await fileIdentities(files, stage, true);
+    if (!same(await fileIdentities(files), identities)) throw Error('Frontend source changed while staging');
     await fs.writeFile(path.join(stage, '.complete'), JSON.stringify({signature, files: cached}), {flag: 'wx'});
     return stage;
   } catch (error) {

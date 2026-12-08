@@ -14,7 +14,7 @@ import unicodedata
 from pathlib import Path
 
 import config
-from directory_library import asset_path, load_directory
+from directory_library import asset_path, merge_directory, read_index
 
 INDEX_FILE = "data/library.json"
 
@@ -127,12 +127,14 @@ class Library:
             index = self.root / INDEX_FILE
             if not index.is_file():
                 raise ValueError('曲库缺少 data/library.json（需要开放目录曲库）')
-            data, assets = load_directory(self.root)
+            manifest, size = read_index(index)
+            data, assets = merge_directory(self.root, manifest, size)
             self._install(data['songs'], data['versions'], assets,
-                          version_indexes=data.get('versionIndexes') or [])
+                          version_indexes=data['versionIndexes'], root_songs=manifest['songs'])
 
     def _install(self, songs: list[dict], versions: list[str] | None = None,
-                 assets: set[str] | None = None, version_indexes: list[str] | None = None) -> None:
+                 assets: set[str] | None = None, version_indexes: list[str] | None = None,
+                 root_songs: list[dict] | None = None) -> None:
         # 一次性算好再整体换上：读侧（by_id / by_stem）永远看到同一份完整索引
         by_id = {s["id"]: s for s in songs}
         # 静态站点按 <曲目 id> 组织资源，开发服务器也按这个 key 反查
@@ -143,7 +145,7 @@ class Library:
         extras = {"format": "jubeat-directory-v1"} if version_indexes else None
         if extras:
             extras["versionIndexes"] = version_indexes
-        body = json.dumps(published_index(songs, generated=generated, versions=versions,
+        body = json.dumps(published_index(songs if root_songs is None else root_songs, generated=generated, versions=versions,
                                           extras=extras), ensure_ascii=False,
                           separators=(",", ":")).encode("utf-8")
         # A weak validator describes the JSON representation independently of

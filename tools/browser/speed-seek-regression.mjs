@@ -1,9 +1,8 @@
-import {chromium} from 'playwright';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const base=process.env.JUBEAT_PREVIEW_URL || 'http://127.0.0.1:18767/';
-assert(['127.0.0.1','localhost'].includes(new URL(base).hostname));
-const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE,args:['--autoplay-policy=no-user-gesture-required']});
+const base = fixtureUrl(process.env.JUBEAT_PREVIEW_URL || 'http://127.0.0.1:18767/');
+const browser=await launchBrowser({autoplay: true});
 const results=[];
 try {
  for(const media of [false,true]) {

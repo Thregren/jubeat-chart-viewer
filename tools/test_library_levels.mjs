@@ -10,10 +10,8 @@ function library() {
   songs.push({id: 'decimal', title: 'Decimal', version: 'v2', hold: true, charts: [{level: '3'}, {level: '10.7', holds: 1}]}, {id: 'unknown', title: 'Unknown', charts: [{level: '?'}]}, {id: 'empty', title: 'Empty', charts: []});
   const context = {els, state: {songs}, normalizeSearch: s => s.toLowerCase(), hasHold: s => !!s.hold, songMeta: s => ({searchFields: [s.title.toLowerCase()], searchNorm: [s.title.toLowerCase()]}), sortSongs: list => list};
   vm.createContext(context);
-  const start = source.indexOf('  let filterCache =');
-  const functionStart = source.indexOf('  function visibleSongs()');
-  const end = source.indexOf('\n  }', functionStart) + 4;
-  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext(source.slice(source.indexOf('  let ordering, searchResults;'),
+    source.indexOf('  function syncPopularButton()')), context);
   return {els, ids: () => Array.from(context.visibleSongs(), s => s.id)};
 }
 test('levels 1–10 include every difficulty and decimal sublevels; changing level invalidates cache', () => {
@@ -49,9 +47,9 @@ function sorter() {
   const els = {difficultyFilter:{value:''},levelFilter:{value:''},holdFilter:{value:''},sortDirection:{value:'asc'}};
   const context = {els, versionRank: v => ({old:0,new:1})[v]};
   vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('  function matchesChart('), source.indexOf('  function visibleSongs('))
+  vm.runInContext(source.slice(source.indexOf('  function chartFilter('), source.indexOf('  function visibleSongs('))
     + source.slice(source.indexOf('  const titleCollator'), source.indexOf('  // Only the bounded')),context);
-  return {els, sort: (songs, key) => Array.from(context.sortSongs(songs.slice(),key), s=>s.id)};
+  return {els, sort: (songs, key) => Array.from(context.sortSongs(songs.slice(), key, els.sortDirection.value, context.chartFilter().matches), s=>s.id)};
 }
 test('both sort directions keep missing values last and equal values in title order', () => {
   const {els,sort} = sorter();

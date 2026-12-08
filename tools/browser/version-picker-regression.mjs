@@ -1,9 +1,8 @@
-import { chromium } from './node_modules/playwright/index.mjs';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import assert from 'node:assert/strict';
 
-const base = process.argv[2];
-if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw Error('Synthetic localhost site required');
-const browser = await chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE || undefined});
+const base = fixtureUrl();
+const browser = await launchBrowser();
 try {
   for (const width of [1280, 390, 320]) {
     const context = await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500});

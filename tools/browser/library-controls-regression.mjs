@@ -1,8 +1,7 @@
-import {chromium} from 'playwright';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import assert from 'node:assert/strict';
-const base=process.argv[2];
-assert(['127.0.0.1','localhost'].includes(new URL(base).hostname));
-const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE || undefined});
+const base = fixtureUrl();
+const browser=await launchBrowser();
 try {
   for (const width of [1280,390,320]) {
     const page=await browser.newPage({viewport:{width,height:900}}), errors=[];

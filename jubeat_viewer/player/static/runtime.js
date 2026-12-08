@@ -148,14 +148,13 @@
   function object(value) { return !!value && typeof value === "object" && !Array.isArray(value); }
   function safePath(value) {
     return typeof value === "string" && value.length > 0 && value.length < 2048
-      && !/[\\:\x00-\x1f]/.test(value) && !value.startsWith("/")
-      && value.split("/").every((part) => part !== "." && part !== ".." && part !== "");
+      && !/[\\:\x00-\x1f]|^\/|\/$|\/\/|(?:^|\/)\.\.?(?:\/|$)/.test(value);
   }
-  function validateLibrary(data) {
+  function validateLibrary(data, {seen = new Set(), rowsChecked = false} = {}) {
     if (!object(data) || !Array.isArray(data.songs) || data.songs.length > 50000
       || !Array.isArray(data.versions) || data.versions.length > 512
       || data.versions.some(v => typeof v !== "string" || v.length > 256)) throw new Error("曲库索引格式无效");
-    const seen = new Set();
+    if (rowsChecked) return data;
     for (const song of data.songs) {
       if (!object(song) || !safePath(song.id) || seen.has(song.id)
         || typeof song.title !== "string" || song.title.length > 4096 || typeof song.version !== "string" || song.version.length > 256

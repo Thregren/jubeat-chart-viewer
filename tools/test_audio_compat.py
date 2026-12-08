@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "deploy"))
 SPEC = importlib.util.spec_from_file_location(
     "build_audio_webm", ROOT / "deploy" / "build-audio-webm.py"
 )

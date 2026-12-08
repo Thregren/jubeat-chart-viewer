@@ -2,25 +2,18 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path, PurePosixPath
+import re
+from pathlib import Path
 
 FORMAT = 'jubeat-directory-v1'
 MAX_INDEX = 8 * 1024 * 1024
+MAX_CATALOG = 32 * 1024 * 1024
+_UNSAFE_ASSET_NAME = re.compile(r"(?:^|/)\.{0,2}(?:/|$)|[\\:\x00-\x1f]")
 
 
 def asset_name(name: str) -> str:
-    """校验曲库内相对路径并原样返回。
-
-    只做字符串判断，**不碰文件系统**：索引加载时每个曲目 id、每个资源都要过一遍
-    （四千首 × 十来个资源），以前这里对 root 和目标各做一次 resolve()，等于每条
-    路径逐级 lstat，单次加载三四万次 syscall。路径本身的合法性（无 `..`、无绝对
-    路径、无反斜杠与盘符）靠字符串就够了；符号链接越界交给真正要打开文件时的
-    asset_path() 处理。
-    """
-    if (not isinstance(name, str) or not name or '\\' in name or ':' in name
-            or PurePosixPath(name).is_absolute()
-            or any(part in ('', '.', '..') for part in name.split('/'))
-            or any(ord(c) < 32 for c in name)):
+    """Validate the relative path before resolving it at access time."""
+    if not isinstance(name, str) or _UNSAFE_ASSET_NAME.search(name):
         raise ValueError('无效目录资源路径')
     return name
 
@@ -35,33 +28,38 @@ def asset_path(root: Path, name: str) -> Path:
     return path
 
 
-def read_index(path: Path):
-    if path.stat().st_size > MAX_INDEX:
-        raise ValueError('曲库索引过大')
-    data = json.loads(path.read_text(encoding='utf-8'))
+def read_index(path: Path, budget: int = MAX_INDEX):
+    limit = min(MAX_INDEX, budget)
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError('曲库累计索引过大' if budget < MAX_INDEX else '曲库索引过大')
+    data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict) or data.get('format') != FORMAT or not isinstance(data.get('songs'), list):
         raise ValueError('不是受支持的目录曲库索引')
-    return data
+    return data, len(raw)
 
 
 def load_directory(root: Path):
     root = root.resolve()
-    manifest = read_index(root / 'data/library.json')
+    manifest, total_bytes = read_index(root / 'data/library.json')
+    return merge_directory(root, manifest, total_bytes)
+
+
+def merge_directory(root: Path, manifest: dict, total_bytes: int):
     indexes = manifest.get('versionIndexes', [])
     if not isinstance(indexes, list) or len(indexes) > 256 or any(not isinstance(x, str) for x in indexes) or len(set(indexes)) != len(indexes):
         raise ValueError('版本索引清单无效')
     catalogs = [manifest]
-    total_bytes = (root / "data/library.json").stat().st_size
     total_songs = len(manifest["songs"])
     for name in indexes:
         if not isinstance(name, str) or not name.startswith('data/versions/') or not name.endswith('.json'):
             raise ValueError('版本索引路径无效')
         path = asset_path(root, name)
         if path.is_file():  # 允许只安装部分版本包。
-            total_bytes += path.stat().st_size
-            if total_bytes > 32*1024*1024:
-                raise ValueError('曲库累计索引过大')
-            part = read_index(path); total_songs += len(part['songs'])
+            part, size = read_index(path, MAX_CATALOG - total_bytes)
+            total_bytes += size
+            total_songs += len(part['songs'])
             if total_songs > 50000:
                 raise ValueError('曲库曲目数过大')
             catalogs.append(part)

@@ -1,13 +1,12 @@
-import {chromium} from 'playwright';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const base=process.env.JUBEAT_PREVIEW_URL||'http://127.0.0.1:18769/';
-assert(['localhost','127.0.0.1'].includes(new URL(base).hostname),'Synthetic localhost site required');
+const base = fixtureUrl(process.env.JUBEAT_PREVIEW_URL||'http://127.0.0.1:18769/');
 const out=process.env.AVSYNC_OUT||'/tmp/jubeat-avsync-result';fs.mkdirSync(out,{recursive:true});
 const seconds=Number(process.env.AVSYNC_SECONDS||6);
 assert(seconds>=6 && seconds<=30,'AVSYNC_SECONDS must be 6..30');
-const browser=await chromium.launch({headless:false,executablePath:process.env.BROWSER_EXECUTABLE||'/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',args:['--autoplay-policy=no-user-gesture-required','--window-position=0,0']});
+const browser=await launchBrowser({headless: false, executablePath: process.env.BROWSER_EXECUTABLE || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', autoplay: true, args: ['--window-position=0,0']});
 fs.writeFileSync(out+'/environment.json',JSON.stringify({browser:browser.version(),platform:process.platform,seconds,compare:!!process.env.AVSYNC_COMPARE,noPitch:!!process.env.AVSYNC_NO_PITCH,graph:!!process.env.AVSYNC_GRAPH,outms:process.env.OUTMS??null,base},null,2));
 let capture;
 try {

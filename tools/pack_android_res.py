@@ -29,10 +29,6 @@ sys.path.insert(0, str(TOOLS))
 from pack_zip import human, pack  # noqa: E402
 from asset_hash import sha256_file  # noqa: E402
 
-# 客户端自带前端；歌曲分享页面只供线上访问，不属于可导入的曲库资源。
-EXCLUDES = ("index.html", "static", "share", "robots.txt")
-
-
 def version() -> str:
     v = (REPO / "VERSION").read_text(encoding="utf-8").strip()
     if not v:

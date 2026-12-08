@@ -4,7 +4,7 @@ import unittest
 from finalize_frontend import finalize
 from site_transaction import SiteTransaction
 
-HOME='''<html><head><title>Viewer</title><link href="static/new.css"></head><body><input id="search"><button id="btnPopular">热门</button><select id="versionFilter"></select><img id="cover"><h2 id="npTitle"></h2><div id="npArtist"></div><script src="static/new.js"></script></body></html>'''
+HOME='''<html><head><title>Viewer</title><link href="static/new.css"><link rel="preload" as="fetch" href="data/library.json" crossorigin="anonymous"></head><body><input id="search"><button id="btnPopular">热门</button><select id="versionFilter"></select><img id="cover"><h2 id="npTitle"></h2><div id="npArtist"></div><script src="static/new.js"></script></body></html>'''
 SHARE='''<html><head><title>Song title</title><meta name="jubeat-share-song" content="v/song"><meta name="jubeat-share-root" content="https://example.org/"><meta property="og:image" content="https://example.org/cover.jpg"><link rel="canonical" href="https://example.org/share/song.html"></head><body><img id="cover" src="cover.jpg"><h2 id="npTitle">Song</h2><script src="static/old.js"></script></body></html>'''
 class FrontendFinalization(unittest.TestCase):
     def test_publish_preserves_extensions_and_rebuilds_old_share_shell(self):
@@ -18,6 +18,7 @@ class FrontendFinalization(unittest.TestCase):
                 tx.publish()
             home=(root/'index.html').read_text();share=(root/'share/song.html').read_text()
             self.assertIn(tag,home);self.assertIn(tag,share)
+            self.assertIn('href="../data/library.json" crossorigin="anonymous"', share)
             self.assertIn('id="btnPopular"',share);self.assertIn('../static/new.css',share);self.assertIn('../static/new.js',share);self.assertNotIn('old.js',share)
             for value in ['content="v/song"','Song title','content="https://example.org/cover.jpg"','src="cover.jpg"','>Song</h2>']:
                 self.assertIn(value,share)

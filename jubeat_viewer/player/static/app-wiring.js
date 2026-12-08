@@ -175,9 +175,7 @@
     // 键盘（方向键跳转、A 打点等）也顺便点一下，多画的这一帧是幂等的。
     // 反向引用更晚的层：A.requestPaint 是 app-render 挂载的，不能在这里落成加载那一刻的快照。
     const requestRepaint = () => A.requestPaint?.();
-    document.addEventListener("input", requestRepaint, true);
-    document.addEventListener("change", requestRepaint, true);
-    document.addEventListener("keydown", requestRepaint, true);
+    for (const type of ["input", "change", "keydown"]) document.addEventListener(type, requestRepaint, true);
     if (els.markerSelect) {
       els.markerSelect.addEventListener("change", () => selectMarker(els.markerSelect.value));
       els.metroSound.addEventListener("change", () => {
@@ -194,33 +192,39 @@
         store(STORAGE.chordSound, state.chordSound ? "1" : "0");
         A.prepareSfx({ unlock: true });
       });
-      els.showCombo.addEventListener("change", () => {
-        store(STORAGE.showCombo, els.showCombo.checked ? "1" : "0");
-      });
-      els.firstMarker.addEventListener("change", () => {
-        store(STORAGE.firstMarker, els.firstMarker.checked ? "1" : "0");
-        A.requestPaint();
-      });
-      els.showNumbers.addEventListener("change", () => {
-        store(STORAGE.showNumbers, els.showNumbers.checked ? "1" : "0");
-      });
+      for (const key of ["showCombo", "firstMarker", "showNumbers", "showChordGlow"]) {
+        els[key].addEventListener("change", () => store(STORAGE[key], els[key].checked ? "1" : "0"));
+      }
       els.numPerfectOnly.addEventListener("change", () => {
         if (!window.__recActive) store(STORAGE.numPerfectOnly, els.numPerfectOnly.checked ? "1" : "0");
       });
-      // Keep the same values and preference keys when presets replace sliders.
-      for (const [control, label, property, key, clamp, fallback] of [
-        [els.numScale, els.numScaleLabel, 'scale', STORAGE.numScale, clampNumScale, 100],
-        [els.numAlpha, els.numAlphaLabel, 'alpha', STORAGE.numAlpha, clampNumAlpha, 100],
-        [els.numGlowAlpha, els.numGlowAlphaLabel, 'glowAlpha', STORAGE.numGlowAlpha, clampNumGlowAlpha, 0],
-      ]) {
+      const numberPresets = [
+        ['numScale', 'scale', clampNumScale, 100],
+        ['numAlpha', 'alpha', clampNumAlpha, 100],
+        ['numGlowAlpha', 'glowAlpha', clampNumGlowAlpha, 0],
+      ];
+      const numberPreset = (key, property, clamp, fallback) => {
+        const control = els[key], label = els[key + 'Label'];
         const update = () => {
           const value = Number(control.value);
           numCfg[property] = clamp((Number.isFinite(value) ? value : fallback) / 100);
           label.textContent = control.value + '%';
         };
         control.addEventListener('input', update);
-        control.addEventListener('change', () => { update(); store(key, control.value); });
-      }
+        control.addEventListener('change', () => { update(); store(STORAGE[key], control.value); });
+        const saved = store(STORAGE[key]);
+        if (textOf(saved) === '' || !Number.isFinite(Number(saved))) return;
+        const value = String(Math.round(clamp(Number(saved) / 100) * 100));
+        const options = [...control.options];
+        if (!options.some(option => option.value === value)) {
+          control.add(new Option(value + '%（原设置）', value),
+            options.find(option => Number(option.value) > Number(value)) || null);
+        }
+        control.value = value;
+        numCfg[property] = Number(value) / 100;
+        label.textContent = value + "%";
+      };
+      for (const preset of numberPresets) numberPreset(...preset);
       const recording = QUERY.get("rec") === "1";
       function setNumColorMode(value) {
         numCfg.colorMode = !recording && value === "rhythm" ? "rhythm" : "custom";
@@ -254,9 +258,6 @@
         store(STORAGE.longHoldCountdown, els.longHoldCountdown.checked ? "1" : "0");
       });
       if (els.btnAB) els.btnAB.addEventListener("click", tapAB);
-      els.showChordGlow.addEventListener("change", () => {
-        store(STORAGE.showChordGlow, els.showChordGlow.checked ? "1" : "0");
-      });
       // 同押高亮的画法：光晕 / 加粗面板框 / 两者都要（画布每帧重画，改完立刻生效）
       els.chordGlowStyle.addEventListener("change", () => {
         numCfg.style = normalizeChordStyle(els.chordGlowStyle.value);
@@ -268,74 +269,34 @@
         updateGlowChips();
       });
       // 顺序数字的三个参数：改完立刻重编当前谱面（下一帧重画）
-      for (const [el, key] of [
-        [els.phraseMult, STORAGE.phraseMult],
-        [els.phraseFloor, STORAGE.phraseFloor],
-        [els.phraseMax, STORAGE.phraseMax],
-      ]) {
-        el.addEventListener("change", () => {
-          store(key, el.value);
+      for (const key of ["phraseMult", "phraseFloor", "phraseMax"]) {
+        const control = els[key];
+        restoreSelectValue(control, store(STORAGE[key]));
+        control.addEventListener("change", () => {
+          store(STORAGE[key], control.value);
           renumberCurrent();
         });
       }
 
-      // 恢复上次的设置
-      const saved = {
-        autoPreview: store(STORAGE.autoPreview),
-        metroSound: store(STORAGE.metroSound),
-        metroVolume: store(STORAGE.metroVolume),
-        chordSound: store(STORAGE.chordSound),
-        showCombo: store(STORAGE.showCombo),
-        firstMarker: store(STORAGE.firstMarker),
-        showNumbers: store(STORAGE.showNumbers),
-        numPerfectOnly: store(STORAGE.numPerfectOnly),
-        numScale: store(STORAGE.numScale),
-        numAlpha: store(STORAGE.numAlpha),
-        numGlowAlpha: store(STORAGE.numGlowAlpha),
-        numCorner: store(STORAGE.numCorner),
-        longHoldCountdown: store(STORAGE.longHoldCountdown),
-        numColorMode: store(STORAGE.numColorMode),
-        numColor: store(STORAGE.numColor),
-        showChordGlow: store(STORAGE.showChordGlow),
-        chordGlowStyle: store(STORAGE.chordGlowStyle),
-        phraseMult: store(STORAGE.phraseMult),
-        phraseFloor: store(STORAGE.phraseFloor),
-        phraseMax: store(STORAGE.phraseMax),
-        chordGlowPair: store(STORAGE.chordGlowPair),
-        collapsed: store(STORAGE.collapsed),
-        sort: store(STORAGE.sort),
-        holdFilter: store(STORAGE.holdFilter),
-        levelFilter: store(STORAGE.levelFilter),
-        difficultyFilter: store(STORAGE.difficultyFilter),
-        sortDirection: store(STORAGE.sortDirection),
+      const saved = key => store(STORAGE[key]);
+      const enabled = (key, fallback) => {
+        const value = saved(key);
+        return value == null ? fallback : textOf(value) === "1";
       };
-      els.autoPreview.checked = !recording && (saved.autoPreview == null || textOf(saved.autoPreview) === "1");
+      els.autoPreview.checked = !recording && enabled("autoPreview", true);
       // 已移除的音色和其它非法值迁移到默认音色，保留用户选择的「关」。
       const defaultMetroSound = "cabinet";
-      let metroSound = saved.metroSound == null ? defaultMetroSound : textOf(saved.metroSound);
+      let metroSound = textOf(saved("metroSound") ?? defaultMetroSound);
       if (![...els.metroSound.options].some(option => option.value === metroSound)) {
         metroSound = defaultMetroSound;
         store(STORAGE.metroSound, metroSound);
       }
       els.metroSound.value = recording ? "" : metroSound;
-      els.metroVolume.value = String(window.JubeatCore.soundEffectVolume(saved.metroVolume));
-      state.chordSound = saved.chordSound == null || textOf(saved.chordSound) === "1";
+      els.metroVolume.value = String(window.JubeatCore.soundEffectVolume(saved("metroVolume")));
+      state.chordSound = enabled("chordSound", true);
       if (els.chordSound) els.chordSound.checked = state.chordSound;
       const savedSettingsVersion = Number(store(STORAGE.settingsVersion)) || 0;
-      // 设置版本 2：「总连击 / marker 顺序数字」改为默认打开。
-      // 老版本存过 0 的浏览器也吃一次新默认值（只忽略一次，之后照旧记住用户的选择）。
-      // 设置版本 4：marker 默认动画速度改为 0.8×。
-      // 设置版本 5：marker 换成官方逐帧贴图，动画对齐帧 / 动画速度 / 命中特效三个
-      //            老控件连同它们的 localStorage 键一起作废（各人存的设计 id 也是老
-      //            命名，selectMarker 会自动回落到默认设计）。
-      // 设置版本 6：marker 默认设计改成 tm0004（快门）。浏览器里存着的 id 多半是
-      //            旧默认值 tm0001 —— 用户根本没挑过，只清一次让新默认露出来。
-      // 设置版本 7：新增「同押高亮样式」（光晕 / 加粗面板框 / 两者）。新增的键
-      //            没有历史包袱，缺省就是「光晕」，不需要清任何旧值。
-      // 设置版本 8：「序号放右下角」改为默认打开（角落里不挡 marker 动画）。存着的值
-      //            多半是旧默认「居中」——用户根本没动过，只清一次让新默认露出来。
-      const useComboDefaults = savedSettingsVersion < 2;
-      const useCornerDefault = savedSettingsVersion < 8;
+      // Run the one-time migrations for installations created with older defaults.
       if (savedSettingsVersion < 5) {
         // 老版本的遗留键：动画对齐帧是「每个设计一个键」（jubeat.anchor.<id>），
         // 所以按前缀扫一遍，别漏。留着只会让下一版的人以为它们还有用。
@@ -350,68 +311,36 @@
           for (const key of doomed) localStorage.removeItem(key);
         } catch (_) { /* 隐私模式 / 禁用存储：删不掉也无所谓 */ }
       }
-      if (savedSettingsVersion < 6) {
-        try { localStorage.removeItem(STORAGE.marker); } catch (_) { /* 存不了就算了 */ }
-      }
-      if (useCornerDefault) {
-        try { localStorage.removeItem(STORAGE.numCorner); } catch (_) { /* 存不了就算了 */ }
+      for (const [version, key] of [[6, "marker"], [8, "numCorner"]]) {
+        if (savedSettingsVersion < version) {
+          try { localStorage.removeItem(STORAGE[key]); } catch {}
+        }
       }
       store(STORAGE.settingsVersion, "9");
-      if (!useComboDefaults) {
-        if (saved.showCombo != null) els.showCombo.checked = textOf(saved.showCombo) === "1";
-        if (saved.showNumbers != null) els.showNumbers.checked = textOf(saved.showNumbers) === "1";
+      for (const key of ["showCombo", "showNumbers", "showChordGlow"]) {
+        if (key === "showChordGlow" || savedSettingsVersion >= 2) els[key].checked = enabled(key, els[key].checked);
       }
-      els.numPerfectOnly.checked = !window.__recActive && textOf(saved.numPerfectOnly) === "1";
-      els.firstMarker.checked = textOf(saved.firstMarker) !== "0";
-      if (saved.showChordGlow != null) els.showChordGlow.checked = textOf(saved.showChordGlow) === "1";
-      numCfg.style = normalizeChordStyle(saved.chordGlowStyle);
-      els.chordGlowStyle.value = numCfg.style;
-      // Retain a valid saved value even when it lies between the common presets.
-      for (const [key, control, label, property, clamp] of [
-        ['numScale', els.numScale, els.numScaleLabel, 'scale', clampNumScale],
-        ['numAlpha', els.numAlpha, els.numAlphaLabel, 'alpha', clampNumAlpha],
-        ['numGlowAlpha', els.numGlowAlpha, els.numGlowAlphaLabel, 'glowAlpha', clampNumGlowAlpha],
-      ]) {
-        if (textOf(saved[key]) === '' || !Number.isFinite(Number(saved[key]))) continue;
-        const value = String(Math.round(clamp(Number(saved[key]) / 100) * 100));
-        if (![...control.options].some(option => option.value === value)) {
-          const option = new Option(value + '%（原设置）', value);
-          control.add(option, [...control.options].find(option => Number(option.value) > Number(value)) || null);
-        }
-        control.value = value; numCfg[property] = Number(value) / 100; label.textContent = value + '%';
-      }
-      if (!useCornerDefault && saved.numCorner != null) {
-        els.numCorner.checked = textOf(saved.numCorner) === "1";
-        numCfg.corner = els.numCorner.checked;
-      }
-      els.longHoldCountdown.checked = !recording && (saved.longHoldCountdown == null || textOf(saved.longHoldCountdown) === "1");
+      els.numPerfectOnly.checked = !window.__recActive && enabled("numPerfectOnly", false);
+      els.firstMarker.checked = textOf(saved("firstMarker")) !== "0";
+      els.chordGlowStyle.value = numCfg.style = normalizeChordStyle(saved("chordGlowStyle"));
+      const corner = savedSettingsVersion >= 8 ? saved("numCorner") : null;
+      if (corner != null) numCfg.corner = els.numCorner.checked = textOf(corner) === "1";
+      els.longHoldCountdown.checked = !recording && enabled("longHoldCountdown", true);
       els.longHoldCountdown.disabled = recording;
-      // 序号颜色：老版本没存过 → 保持默认白（取色器里显示的也是 #ffffff）
-      numCfg.color = normalizeHexColor(saved.numColor);
-      els.numColor.value = numCfg.color;
-      setNumColorMode(saved.numColorMode);
-      if (saved.phraseMult != null) restoreSelectValue(els.phraseMult, saved.phraseMult);
-      if (saved.phraseFloor != null) restoreSelectValue(els.phraseFloor, saved.phraseFloor);
-      if (saved.phraseMax != null) restoreSelectValue(els.phraseMax, saved.phraseMax);
-      if (saved.chordGlowPair != null && GLOW_PAIRS[Number(saved.chordGlowPair)]) {
-        restoreSelectValue(els.chordGlowPair, saved.chordGlowPair);
-      }
+      els.numColor.value = numCfg.color = normalizeHexColor(saved("numColor"));
+      setNumColorMode(saved("numColorMode"));
+      const pair = saved("chordGlowPair");
+      if (pair != null && GLOW_PAIRS[Number(pair)]) restoreSelectValue(els.chordGlowPair, pair);
       updateGlowChips();
       updateABButton();
-      const legacySort = /^(bsc|adv|ext)-(lv|notes)$/.exec(saved.sort || "");
-      if (legacySort) {
-        saved.sort = legacySort[2] === "lv" ? "level" : "notes";
-        saved.difficultyFilter ??= legacySort[1].toUpperCase();
-        saved.sortDirection ??= "desc";
-      }
-      if (saved.sort) restoreSelectValue(els.sortSelect, saved.sort);
-      if (saved.difficultyFilter) restoreSelectValue(els.difficultyFilter, saved.difficultyFilter);
-      if (saved.sortDirection) restoreSelectValue(els.sortDirection, saved.sortDirection);
-      if (saved.holdFilter != null) restoreSelectValue(els.holdFilter, saved.holdFilter);
-      if (saved.levelFilter != null) restoreSelectValue(els.levelFilter, saved.levelFilter);
-      // 窄屏默认收起选项，给面板留空间
-      const narrow = window.matchMedia("(max-width: 900px)").matches;
-      setCollapsed(saved.collapsed != null ? textOf(saved.collapsed) === "1" : narrow);
+      const sort = saved("sort");
+      const legacySort = /^(bsc|adv|ext)-(lv|notes)$/.exec(sort || "");
+      const sortMode = legacySort ? (legacySort[2] === "lv" ? "level" : "notes") : sort;
+      restoreSelectValue(els.sortSelect, sortMode || null);
+      restoreSelectValue(els.difficultyFilter, (saved("difficultyFilter") ?? legacySort?.[1].toUpperCase()) || null);
+      restoreSelectValue(els.sortDirection, (saved("sortDirection") ?? (legacySort ? "desc" : null)) || null);
+      for (const key of ["holdFilter", "levelFilter"]) restoreSelectValue(els[key], saved(key));
+      setCollapsed(enabled("collapsed", A.isNarrow?.() ?? window.matchMedia("(max-width: 900px)").matches));
     }
 
     els.sortSelect.addEventListener("change", () => {
@@ -420,16 +349,8 @@
       store(STORAGE.sortDirection, els.sortDirection.value);
       renderList();
     });
-    for (const key of ["difficultyFilter", "sortDirection"]) els[key].addEventListener("change", () => {
+    for (const key of ["difficultyFilter", "sortDirection", "levelFilter", "holdFilter"]) els[key].addEventListener("change", () => {
       store(STORAGE[key], els[key].value);
-      renderList();
-    });
-    els.levelFilter.addEventListener("change", () => {
-      store(STORAGE.levelFilter, els.levelFilter.value);
-      renderList();
-    });
-    els.holdFilter.addEventListener("change", () => {
-      store(STORAGE.holdFilter, els.holdFilter.value);
       renderList();
     });
     els.btnCollapse.addEventListener("click", () => setCollapsed(!els.transport.classList.contains("collapsed")));
@@ -550,9 +471,9 @@
       if (resumeAfterScrub) resumeAfterSeek();  // 等 seek 落地再续播
       else settleAfterSeek();
     };
-    els.densityCanvas.addEventListener("pointerup", endScrub);
-    els.densityCanvas.addEventListener("pointercancel", endScrub);
-    els.densityCanvas.addEventListener("lostpointercapture", endScrub);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      els.densityCanvas.addEventListener(type, endScrub);
+    }
     els.densityCanvas.addEventListener("pointerleave", () => {
       if (state.scrubbing) return;
       // 丢掉还在排队的悬停文本，否则它会在这一帧之后把提示又盖回去
@@ -785,27 +706,18 @@
       // 旧结果一律作废 —— 尤其别让它去写下面 sessionStorage 的重载去重键，
       // 否则随后真正有效的那次会被误判为「刚重载过」而跳过。
       if (!versionRequests.current(request)) return;
-      const m = typeof data.version === 'string' && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(data.version) ? [null,data.version] : null;
-      if (!m || m[1] === frontVersion()) return;
-      if (document.querySelector('meta[name="jubeat-share-song"]')) {
-        // 分享页在部署时重建；更新期间最多刷新一次，避免旧页面反复重载。
-        const key = "jubeat-share-refresh:" + location.pathname + ":" + m[1];
-        try {
-          if (sessionStorage.getItem(key)) return;
-          sessionStorage.setItem(key, "1");
-        } catch (_) { return; }
-      }
-      if (!document.querySelector('meta[name="jubeat-share-song"]')) {
-        // A partial rollout or cached HTML must not cause a reload loop across boots.
-        const key='jubeat-version-reload:'+location.pathname+':'+frontVersion()+':'+m[1];
-        try {
-          const last=Number(sessionStorage.getItem(key))||0;
-          if(now-last<60000)return;
-          sessionStorage.setItem(key,String(now));
-        } catch (_) { return; }
-      }
+      const current = frontVersion(), next = data.version;
+      if (typeof next !== 'string' || !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(next) || next === current) return;
+      const share = document.querySelector('meta[name="jubeat-share-song"]');
+      const key = share ? `jubeat-share-refresh:${location.pathname}:${next}`
+        : `jubeat-version-reload:${location.pathname}:${current}:${next}`;
+      try {
+        const previous = sessionStorage.getItem(key);
+        if (share ? previous : now - (Number(previous) || 0) < 60000) return;
+        sessionStorage.setItem(key, share ? "1" : String(now));
+      } catch { return; }
       versionReloaded = true;
-      console.info(`[jubeat] 前端已更新 ${frontVersion()} → ${m[1]}，重载`);
+      console.info(`[jubeat] 前端已更新 ${current} → ${next}，重载`);
       location.reload();
     } catch (_) {
       /* 离线 / 被拦截就算了，下次再说 */

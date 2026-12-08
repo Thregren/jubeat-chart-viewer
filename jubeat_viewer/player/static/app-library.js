@@ -7,7 +7,7 @@
   // —— 更早那层提供的接口 ——
   const { Core, el, els, state, STORAGE, versionRank, versionLabel, diffClass, songMeta, chartOf,
      PATHS, chartPath, audioUrl, coverUrl, thumbUrl, store, parseNotes, fmtTime, computeDuration,
-     toast, setPlaying, ctx, layoutCanvas, buildDensity, layoutDensity, resetCombo, clearAB,
+     toast, setPlaying, ctx, layoutCanvas, buildDensity, layoutDensity, clearAB,
      normalizeSearch } = A;
 
   /** Decorative artwork is CSS-only; each marker also has a concise accessible label. */
@@ -34,8 +34,7 @@
     return marker;
   }
 
-  let viewerHoldMarker;
-  let coverHoldObserver;
+  let viewerHoldMarker, listHoldMarker;
   function setCoverHold(on) {
     if (!viewerHoldMarker && on) {
       viewerHoldMarker = createHoldMarker("当前谱面含长押");
@@ -51,8 +50,7 @@
         viewerHoldMarker.style.top = ((h - side) / 2 + 3) + "px";
       };
       if (typeof ResizeObserver !== "undefined") {
-        coverHoldObserver = new ResizeObserver(place);
-        coverHoldObserver.observe(wrap);
+        new ResizeObserver(place).observe(wrap);
       }
       place();
     }
@@ -122,6 +120,27 @@
     layoutCanvas();
   }
 
+  function openLibraryPanel(list, controls, placeholder, title) {
+    const {search, songList} = els;
+    const saved = {query: search.value, placeholder: search.placeholder, title: search.title,
+      top: songList.scrollTop, disabled: controls.map(control => control.disabled)};
+    search.value = "";
+    search.placeholder = placeholder;
+    search.title = title;
+    for (const control of controls) control.disabled = true;
+    songList.hidden = true;
+    list.hidden = false;
+    return () => {
+      list.hidden = true;
+      songList.hidden = false;
+      search.value = saved.query;
+      search.placeholder = saved.placeholder;
+      search.title = saved.title;
+      controls.forEach((control, index) => { control.disabled = saved.disabled[index]; });
+      return saved.top;
+    };
+  }
+
   // —— library ——
   /**
    * 曲库索引只拉一次（gzip 后约 100 KB），搜索/筛选在本地做：
@@ -135,11 +154,7 @@
     if (!event.persisted) { libraryRequests.cancel(); chartRequests.cancel(); }
   });
 
-  function loadLibrary(force = false) {
-    catalog.ready = readLibrary(force);
-    return catalog.ready;
-  }
-  async function readLibrary(force = false) {
+  async function loadLibrary(force = false) {
     const request = libraryRequests.start();
     const started = performance.now();
     els.listCount.textContent = "加载中…";
@@ -149,14 +164,16 @@
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       const budget = new Runtime.ByteBudget(32 * 1024 * 1024);
       const manifest = await Runtime.readJSON(res, {budget});
-      const assembled = await window.JubeatDirectory.loadCatalog(manifest, async (path) => {
-        const part = await fetch(A.resourcePath(path),
-          { signal: request.signal, cache: force ? 'reload' : 'default' });
+      const data = await window.JubeatDirectory.loadCatalog(manifest, async (path) => {
+        const url = A.resourcePath(path), signal = request.signal;
+        const cache = force ? 'reload' : /\.[a-f0-9]{20}\.json$/.test(path) ? 'force-cache' : 'default';
+        let part = await fetch(url, {signal, cache});
+        // A previously missing version can be installed since the last visit.
+        if (cache === 'force-cache' && part.status === 404) part = await fetch(url, {signal, cache: 'reload'});
         if (part.status === 404) return null;
         if (!part.ok) throw new Error(`版本索引读取失败（${part.status}）`);
         return Runtime.readJSON(part, {budget});
       }, Runtime.safePath, {signal: request.signal, validate: Runtime.validateLibrary});
-      const data = Runtime.validateLibrary(assembled);
       if (!libraryRequests.current(request)) return;
       state.songs = data.songs;
       catalog.clear();
@@ -189,63 +206,61 @@
     } finally { libraryRequests.finish(request); }
   }
 
-  // 保留最近一组筛选结果和排序结果，切换排序时复用筛选结果。调用方只读。
   function hasHold(song) { return songMeta(song).hasHold; }
 
-  let filterCache = { key: null, list: [] };
-  let sortCache = { key: null, list: [] };
+  let ordering, searchResults;
   let popularRaw = [];
   let popularSongs = [];
   let popularMode = false;
-  /** 曲库变了（重新读取 / 换库）就得把这两级缓存作废 */
+
   function invalidateSongCaches() {
-    filterCache = { key: null, list: [] };
-    sortCache = { key: null, list: [] };
+    ordering = searchResults = null;
   }
 
-  function matchesChart(c) {
-    const difficulty = els.difficultyFilter.value;
-    if (difficulty && (c.code === "BAS" ? "BSC" : c.code) !== difficulty) return false;
-    if (els.levelFilter.value) {
-      const selected = Number(els.levelFilter.value), level = Number(c.level);
-      if (Number.isInteger(selected) ? Math.floor(level) !== selected : level !== selected) return false;
-    }
-    const hold = Number(c.holds) > 0;
-    return !els.holdFilter.value || (els.holdFilter.value === "hold" ? hold : !hold);
+  function chartFilter() {
+    const {value: hold} = els.holdFilter;
+    const {value: level} = els.levelFilter;
+    const {value: difficulty} = els.difficultyFilter;
+    const target = Number(level);
+    const matches = chart => {
+      if (difficulty && (chart.code === "BAS" ? "BSC" : chart.code) !== difficulty) return false;
+      if (level) {
+        const actual = Number(chart.level);
+        if ((Number.isInteger(target) ? Math.floor(actual) : actual) !== target) return false;
+      }
+      return !hold || (Number(chart.holds) > 0) === (hold === "hold");
+    };
+    return {key: JSON.stringify([hold, level, difficulty]), active: !!(hold || level || difficulty), matches};
   }
 
   function visibleSongs() {
     if (popularMode) return popularSongs;
+    const {value: version} = els.versionFilter;
+    const {value: mode} = els.sortSelect;
+    const {value: direction} = els.sortDirection;
+    const filter = chartFilter();
+    const key = JSON.stringify([version, filter.key, mode, direction]);
+    if (ordering?.key !== key || ordering.source !== state.songs) {
+      const list = state.songs.filter(song => (!version || song.version === version)
+        && (!filter.active || song.charts.some(filter.matches)));
+      ordering = {key, source: state.songs, list: sortSongs(list, mode, direction, filter.matches)};
+      searchResults = null;
+    }
     const q = els.search.value.trim().toLowerCase();
-    // 归一化后的关键词：`SCU` 也能命中 `S-C-U`（见 app-base 的 normalizeSearch）。
-    // 归一化后为空（关键词全是符号）就退回原来的字面匹配。
-    const nq = normalizeSearch(q);
-    const ver = els.versionFilter.value;
-    const holdMode = els.holdFilter.value;
-    const level = els.levelFilter.value;
-    const difficulty = els.difficultyFilter.value;
-    const fkey = `${q}\u0000${ver}\u0000${holdMode}\u0000${level}\u0000${difficulty}`;
-    if (filterCache.key !== fkey) {
-      filterCache = {
-        key: fkey,
-        list: state.songs.filter((s) => {
-          if (ver && s.version !== ver) return false;
-          if ((holdMode || level || difficulty) && !s.charts.some(matchesChart)) return false;
-          if (!q) return true;
-          const meta = songMeta(s);
-          if (meta.searchFields.some((field) => field.includes(q))) return true;
-          return nq.length > 0 && meta.searchNorm.some((field) => field.includes(nq));
-        }),
-      };
-      sortCache = { key: null, list: [] };
+    if (!q) return ordering.list;
+    if (searchResults?.q !== q) {
+      const normalized = normalizeSearch(q);
+      const previous = searchResults;
+      const candidates = previous?.normalized && q.startsWith(previous.q)
+        && normalized.startsWith(previous.normalized) ? previous.list : ordering.list;
+      const list = candidates.filter(song => {
+        const meta = songMeta(song);
+        return meta.searchFields.some(field => field.includes(q))
+          || (normalized && meta.searchNorm.some(field => field.includes(normalized)));
+      });
+      searchResults = {q, normalized, list};
     }
-    const mode = els.sortSelect.value;
-    const skey = `${fkey}\u0000${mode}\u0000${els.sortDirection.value}`;
-    if (sortCache.key !== skey) {
-      // slice() 出一份副本再排：sortSongs 是就地排序，直接排缓存数组会污染 filterCache
-      sortCache = { key: skey, list: sortSongs(filterCache.list.slice(), mode) };
-    }
-    return sortCache.list;
+    return searchResults.list;
   }
 
   function syncPopularButton() {
@@ -293,15 +308,15 @@
   }
 
   const titleCollator = new Intl.Collator("ja", { sensitivity: "base" });
-  function sortSongs(list, mode) {
-    const direction = els.sortDirection.value === "desc" ? -1 : 1;
+  function sortSongs(list, mode, sortDirection, matches) {
+    const direction = sortDirection === "desc" ? -1 : 1;
     const byTitle = (a, b) => titleCollator.compare(a.title, b.title) || titleCollator.compare(a.id, b.id);
     // Compute chart values once per song, rather than once per comparison.
     const values = new Map();
     if (mode === "level" || mode === "notes") for (const song of list) {
       let best = null;
       for (const c of song.charts) {
-        if (!matchesChart(c)) continue;
+        if (!matches(c)) continue;
         const raw = mode === "level" ? c.level : c.notes;
         if (raw == null || raw === "" || (mode === "notes" && c.notesKnown === false)) continue;
         const value = Number(raw);
@@ -394,9 +409,7 @@
     }
 
     for (const old of ul.querySelectorAll('.song-spacer, .empty-list')) old.remove();
-    const filters = [els.levelFilter.value, els.difficultyFilter.value, els.holdFilter.value];
-    const filterKey = JSON.stringify(filters);
-    const hasFilter = filters.some(Boolean);
+    const {key: filterKey, active: hasFilter, matches} = chartFilter();
     let cursor = ul.firstChild, previous = 0;
     for (const index of indexes) {
       if (index > previous) ul.insertBefore(spacer(index - previous), cursor);
@@ -406,10 +419,10 @@
         row = buildSongRow(song, popularMode ? index + 1 : 0);
         songRows.set(song.id, row);
       }
-      const {node, button, img, cover} = row;
+      const {node, button, cover} = row;
       if (row.filterKey !== filterKey) {
         for (const [chip, chart] of row.chips) {
-          chip.classList.toggle("filter-match", hasFilter && matchesChart(chart));
+          chip.classList.toggle("filter-match", hasFilter && matches(chart));
         }
         row.filterKey = filterKey;
       }
@@ -419,10 +432,7 @@
       node.setAttribute('aria-setsize', String(count));
       if (node !== cursor) ul.insertBefore(node, cursor);
       else cursor = cursor.nextSibling;
-      if (img) {
-        img.setAttribute('fetchpriority', index < first + OVERSCAN + 4 ? 'high' : 'low');
-        cover.start();
-      }
+      cover?.start();
       previous = index + 1;
     }
     if (previous < count) ul.appendChild(spacer(count - previous));
@@ -512,32 +522,27 @@
     const coverSrc = s.cover ? coverUrl(s) : "";
     const thumbSrc = s.cover ? thumbUrl(s) : "";
     // 骨架也用 DOM 搭：路径虽然已经过 encodeURIComponent，但统一不拼 HTML 更省心
-    const cv = el("span", "cv" + (coverSrc ? "" : " ph"));
-    if (coverSrc) {
-      const im = el("img");
-      im.alt = "";
-      im.decoding = "async";
-      im.width = 38;
-      im.height = 38;
-      im.setAttribute("fetchpriority", "low");
-      cv.appendChild(im);
+    const cv = el("span", coverSrc ? "cv" : "cv ph");
+    const img = coverSrc ? el("img") : null;
+    if (img) {
+      img.alt = "";
+      img.width = img.height = 38;
+      cv.append(img);
     }
-    if (hasHold(s)) cv.appendChild(createHoldMarker("含长押谱面"));
+    if (hasHold(s)) {
+      listHoldMarker ||= createHoldMarker("含长押谱面");
+      cv.append(listHoldMarker.cloneNode(true));
+    }
     const sm = el("span", "sm");
     if (rank) sm.append(el("span", "hot-rank", `#${rank}`));
-    sm.append(el("span", "ver"), el("span", "ar"));
-    const tx = el("span", "tx");
-    tx.append(el("span", "st"), sm, el("span", "lvset"));
+    sm.append(el("span", "ver", s.version), el("span", "ar", s.artist || ""));
+    const tx = el("span", "tx"), lvset = el("span", "lvset");
+    tx.append(el("span", "st", s.title), sm, lvset);
     btn.append(cv, tx);
-    const img = btn.querySelector(".cv img");
     const cover = img ? window.JubeatListImages.attach(img, {
       source: thumbSrc, fallback: coverSrc, active: () => img.isConnected && !els.songList.hidden,
     }) : null;
-    btn.querySelector(".st").textContent = s.title;
-    btn.querySelector(".ver").textContent = s.version;
-    btn.querySelector(".ar").textContent = s.artist || "";
     const chips = [];
-    const lvset = btn.querySelector(".lvset");
     for (const code of ["BSC", "ADV", "EXT"]) {
       const c = chartOf(s, code);
       if (!c) continue;
@@ -552,7 +557,7 @@
     btn.dataset.songId = s.id;
 
     li.appendChild(btn);
-    return {song: s, rank, chips, node: li, button: btn, img, cover};
+    return {song: s, rank, chips, node: li, button: btn, cover};
   }
 
   async function selectSong(song, preferredCode = null, {preserveExcView = false, autoPreview = true} = {}) {
@@ -573,7 +578,7 @@
     if (isNarrow()) setSidebarOpen(false);   // 手机上选完曲就把抽屉收起来
     els.npTitle.textContent = song.title;
     els.npArtist.textContent = song.artist || "—";
-    els.npVersion.textContent = song.version.replace(/^jubeat/, "jubeat").toUpperCase();
+    els.npVersion.textContent = song.version.toUpperCase();
 
     // cover
     els.cover.classList.remove("on");
@@ -584,7 +589,7 @@
     } else { els.cover.removeAttribute("src"); }
 
     // pick difficulty（先算出要加载的难度，注入按钮时用它标 aria-selected）
-    let pick = preferredCode ? pickChart(song.charts, preferredCode) : null;
+    let pick = preferredCode ? Core.pickChart(song.charts, preferredCode) : null;
     if (!pick) pick = song.charts.find((c) => c.code === "EXT") || song.charts[song.charts.length - 1];
 
     // difficulties
@@ -606,23 +611,17 @@
     });
 
     if (!pick) {
-      chartRequests.cancel(); stopForLoad();
-      state.chart = null; state.chartMeta = null; state.notes = []; state.bpmEvents = [];
-      state.duration = 0; clearPads(); resetCombo();
-      for (const item of [els.statBpm, els.statNotes, els.statHolds]) item.textContent = '—';
+      chartRequests.cancel();
+      stopForLoad();
       els.statTime.textContent = els.timeTotal.textContent = els.timeNow.textContent = '00:00';
-      els.btnPlay.disabled = true; buildDensity(); A.requestPaint(); return;
+      els.btnPlay.disabled = true;
+      return;
     }
     return loadChart(pick.code);
   }
 
-  /** 按难度代号找谱面（BAS/ADV/EXT…）；兼容旧深链接里直接传 file 的写法 */
-  function pickChart(charts, code) {
-    return Core.pickChart(charts, code);
-  }
-
   async function readChartPayload(song, chart, signal) {
-    const res = await fetch(chartPath(song, chart), { signal });
+    const res = await fetch(chartPath(song, chart), {signal, priority: "high"});
     if (!res.ok) throw new Error(`谱面读取失败（${res.status}）`);
     const buf = await Runtime.readBytes(res, 8 * 1024 * 1024);
     const chartData = Runtime.validateChart(JSON.parse(new TextDecoder().decode(buf)));
@@ -658,23 +657,23 @@
     els.btnShare.disabled = true;
     const request = chartRequests.start();
     const started = performance.now();
-    const chart = pickChart(song.charts, code) || { code: "EXT" };
+    const chart = Core.pickChart(song.charts, code) || {code: "EXT"};
     els.btnShare.dataset.chart = chart.code;
     const key = `${song.id}::${chart.code}`;
     const src = audioUrl(song);
     // 同首歌切难度时保留已经下载/解码好的音源；只有换歌才重置后端。
     const keepAudio = A.backend.url === src;
-    stopForLoad(keepAudio);
+    const cachedPayload = catalog.get(key);
+    stopForLoad(keepAudio, !cachedPayload);
     clearAB(null);   // 换歌 / 换难度：上一首的 A–B 打在旧谱面上，直接清掉
     // 换歌的第一段等待：谱面 json + 音源首包。这时候进度条先出来，别让界面看起来是死的。
     if (!keepAudio) {
       A.audioLoad.pending = true;
-      A.audioLoad.pendingLabel = state.chartCache.has(key) ? "音频加载" : "谱面读取";
+      A.audioLoad.pendingLabel = cachedPayload ? "音频加载" : "谱面读取";
     }
-    A.updateLoadMeter();
+    if (!cachedPayload) A.updateLoadMeter();
     let chartReady = false;
     try {
-      const cachedPayload = catalog.get(key);
       // Start the chart first and overlap its network wait with audio preparation.
       // stopForLoad clears the parsed chart, so early audio cannot enable Play.
       const reading = cachedPayload ? null : readChartPayload(song, chart, request.signal);
@@ -690,8 +689,6 @@
       state.chartMeta = payload.chartMeta;
       state.chart = chartJson;
       state.notes = parsed.notes;
-      state.activeNotes = [];
-      state.noteCursor = 0;
       state.bpmEvents = parsed.timeEvents;
       state._parsed = parsed;
       if (payload.arcadeDensity === undefined && chart.arcadeDensity) {
@@ -701,13 +698,12 @@
       state.arcadeDensity = payload.arcadeDensity || null;
       // .mc 里 type-1 note 的 offset（ms）= beat 0 相对音频起点的时间
       state.baseOffset = (parsed.type1 && Number(parsed.type1.offset)) / 1000 || 0;
-      state.hitUntil.fill(-1);
 
       // highlight diff button
       // 注意：谱面 JSON 顶层只有 meta / time / note / extra，**没有 code**
       // （code 来自 .mcz 文件名，记在曲库条目的 charts[] 里）。
       // 之前拿 chartJson.code 去比，永远是 undefined，三个难度按钮哪个都不亮。
-      const activeCode = (payload.chartMeta || chart || {}).code || "";
+      const activeCode = (payload.chartMeta || chart).code || "";
       A.visitors?.song(song.id, activeCode);
       for (const btn of els.diffRow.querySelectorAll(".diff-btn")) {
         const selected = !!activeCode && btn.dataset.code === activeCode;
@@ -726,11 +722,8 @@
       els.statNotes.textContent = String(parsed.nTotal);
       els.statHolds.textContent = String(parsed.nHold);
       setCoverHold(parsed.nHold > 0);
-      els.statTime.textContent = fmtTime(state.duration);
-      els.timeTotal.textContent = fmtTime(state.duration);
+      els.statTime.textContent = els.timeTotal.textContent = fmtTime(state.duration);
 
-      clearPads();
-      resetCombo();
       layoutCanvas();
       buildDensity();
       const urlT = A.urlState().t;
@@ -763,8 +756,7 @@
     } catch (err) {
       if (chartRequests.active !== request || state.song !== song || request.signal.reason?.name === "AbortError") return;
       console.error(err);
-      if (!keepAudio) stopForLoad();
-      if (!keepAudio) A.audioLoad.pending = false;
+      if (!keepAudio || cachedPayload) stopForLoad(keepAudio);
       A.updateLoadMeter();
       const code = err?.name === "TypeError" ? "network" : /^(\d{3})\b/.test(err?.message || "") ? "http" : "invalid_chart";
       A.visitors?.event('chart_error',{code});
@@ -791,14 +783,11 @@
   }
 
   /** 切歌/切难度：先停播、进度归零、清掉上一首的状态，再去加载新谱面 */
-  function stopForLoad(keepAudio = false) {
+  function stopForLoad(keepAudio = false, repaint = true) {
     A.memo?.setChart();
     A.stopBufferSource();
     if (!keepAudio) {
       A.cancelAudioLoad();
-      els.audio.removeAttribute("src");
-      delete els.audio.dataset.src;
-      els.audio.load();
       A.backend.buf = null;
       if(A.metrics)A.metrics.audioPCMBytes=0;
       A.backend.mode = "element";
@@ -825,47 +814,29 @@
     state.arcadeDensity = null;
     state.duration = 0;
     clearPads();
-    els.timeNow.textContent = fmtTime(0);
-    els.timeTotal.textContent = fmtTime(0);
-    els.statBpm.textContent = "—";
-    els.statNotes.textContent = "—";
-    els.statHolds.textContent = "—";
-    els.statTime.textContent = "—";
-    resetCombo();
-    buildDensity();
-    A.requestPaint();
+    els.timeNow.textContent = els.timeTotal.textContent = fmtTime(0);
+    for (const stat of [els.statBpm, els.statNotes, els.statHolds, els.statTime]) stat.textContent = "—";
+    state.combo = state.maxCombo = 0;
+    if (repaint) {
+      buildDensity();
+      A.requestPaint();
+    }
   }
 
   /** Rebuild note/pad visual state for a given chart time (seconds). */
   function rebuildVisualState(chartT) {
     clearPads();
     const notes = state.notes;
-    // 判定状态机的重活全在 Core.rebuildNoteStates 里（纯函数、有 node 单测）：
-    // 它只改「这一帧真正跨过的那几颗音」，所以连续拖动进度条时不再每帧扫完整谱面、
-    // 也不再每帧 filter 出一个上千元素的新数组（以前拖一下卡一下就是这两件事）。
-    // 第三个参数传上一帧的活跃集合：长押收尾 / 闪灯结束的那几颗也要被复位成 done。
-    const r = Core.rebuildNoteStates(notes, state.noteCursor, state.activeNotes, chartT, {
-      flash: A.FLASH,
-      maxHold: (state._parsed && state._parsed.maxHold) || 0,
-      // 长押的尾判时刻表：解析谱面时就算好了，拖动时不用再扫一遍整首
-      holdEnds: state._parsed && state._parsed.holdEnds,
+    const active = state.activeNotes;
+    active.length = 0;
+    state.noteCursor = Core.visitActiveNotes(notes, chartT, A.FLASH, (note, flashEnd) => {
+      note.flashEnd = flashEnd;
+      if (flashEnd != null) state.hitUntil[note.index] = flashEnd;
+      active.push(note);
     });
-    for (const u of r.updates) {
-      u.note.state = u.state;
-      if (u.flashEnd != null) u.note.flashEnd = u.flashEnd;
-    }
-    for (const h of r.padHits) state.hitUntil[h.pad] = h.until;
-    // notes 已按 t 排序：跳转后游标放在第一颗未来 note，
-    // activeNotes 只保留当前还闪 / 还长押的，advanceNotes() 不用每帧扫完整谱面。
-    state.noteCursor = r.cursor;
-    state.activeNotes = r.active;
-    // 连击数必须跟着谱面位置走：拖动进度条（尤其往回拖）之后，
-    // 总连击 = 到该时刻为止已经过的 note 数，而不是继续累加旧值。
-    state.combo = r.passed;
-    state.maxCombo = r.passed;
+    const passed = Core.countPassed(notes, chartT, state.noteCursor, state._parsed?.holdEnds);
+    state.combo = state.maxCombo = passed;
   }
-
-
 
   // —— 对外接口 ——
   Object.assign(A, {
@@ -875,6 +846,7 @@
     setSidebarOpen,
     sidebarJustOpened,
     loadLibrary,
+    openLibraryPanel,
     setPopularSongs,
     leavePopularMode,
     isPopularMode: () => popularMode,

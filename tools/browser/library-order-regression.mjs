@@ -1,10 +1,7 @@
-import { chromium } from 'playwright';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import assert from 'node:assert/strict';
 
-const base = process.argv[2];
-if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) {
-  throw new Error('A local synthetic browser fixture is required');
-}
+const base = fixtureUrl();
 const chart = (code, level, notes, holds = 0) => ({code, level, notes, holds});
 const song = (id, title, version, charts, artist = '') => ({id, title, version, charts, artist});
 const songs = [
@@ -15,7 +12,7 @@ const songs = [
   song('e', 'Alpha', 'jubeat', [chart('EXT', '9', 500, 1)]),
 ];
 let catalog = {songs, versions:['jubeat', 'jubeat-plus']};
-const browser = await chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE || undefined});
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage({viewport:{width:1280,height:900}, serviceWorkers:'block'}), errors = [];
   page.on('pageerror', error => errors.push(error.message));

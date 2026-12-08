@@ -213,78 +213,51 @@ function referenceStates(notes, chartT) {
   return { states: out, passed };
 }
 
-function applyRebuild(notes, prevCursor, prevActive, chartT, maxHold) {
-  const r = Core.rebuildNoteStates(notes, prevCursor, prevActive, chartT, { flash: FLASH, maxHold });
-  for (const u of r.updates) u.note.state = u.state;
-  return r;
+function seekNotes(notes, chartT) {
+  const active = [];
+  const cursor = Core.visitActiveNotes(notes, chartT, FLASH, (note, flashEnd) => active.push([note, flashEnd]));
+  return { active, cursor, passed: Core.countPassed(notes, chartT, cursor) };
 }
 
-test("rebuildNoteStates：状态与旧的整谱面扫描完全一致（随机拖动）", () => {
-  // 造一份「有 tap 有长押、有同刻音」的谱面
-  const notes = [];
-  let t = 0;
-  for (let i = 0; i < 400; i++) {
-    t += 0.05 + Math.random() * 0.4;
-    if (Math.random() < 0.25) {
-      notes.push({ t, endT: t + 0.3 + Math.random() * 3, kind: "hold", index: i % 16, state: "pending" });
-    } else {
-      notes.push({ t, endT: null, kind: "tap", index: i % 16, state: "pending" });
-    }
-  }
-  notes.sort((a, b) => a.t - b.t);
-  const maxHold = Math.max(...notes.filter((n) => n.kind === "hold")
-    .map((n) => n.endT - n.t), 0);
-
-  // 模拟连续拖动：每次只在上一次位置附近晃，也会偶尔来一次大跳。
-  // 每次都比对「整谱面重扫」的参照结果，确保增量版和旧行为逐颗一致。
-  let cursor = 0;
-  let chartT = 0;
-  let active = [];
-  for (let step = 0; step < 300; step++) {
-    const jump = Math.random() < 0.15;
-    chartT = jump
-      ? Math.random() * (t + 2)
-      : Math.max(0, chartT + (Math.random() - 0.35) * 1.2);
-    const r = applyRebuild(notes, cursor, active, chartT, maxHold);
-    cursor = r.cursor;
-    active = r.active;
-
+test("seeking matches a full scan for simultaneous taps, active holds and expired tails", () => {
+  const notes = [
+    { t: -1, endT: 40, kind: "hold", index: 15 },
+    ...Array.from({ length: 400 }, (_, i) => {
+      const t = Math.floor(i / 2) / 5;
+      return i % 11 === 0
+        ? { t, endT: t + i % 17 / 10, kind: "hold", index: i % 16 }
+        : { t, endT: null, kind: "tap", index: i % 16 };
+    }),
+  ];
+  const times = [-2, -1, 0, FLASH, 40, 41, ...Array.from({ length: 300 }, (_, i) => i * 97 % 401 / 10)];
+  for (const chartT of times) {
     const ref = referenceStates(notes, chartT);
-    assert.deepEqual(notes.map((n) => n.state), ref.states,
-      `第 ${step} 步 chartT=${chartT.toFixed(3)}`);
-    assert.equal(r.passed, ref.passed);
-    // active 表就是「现在还亮着 / 还长押着」的那些
-    assert.deepEqual(r.active, ref.states
-      .map((s, i) => (s === "flashing" || s === "holding" ? i : -1))
-      .filter((i) => i >= 0)
-      .map((i) => notes[i]));
-
-    // 面板上的灯：该亮的必须被重新点亮，不该亮的必须留在 -1
-    // （clearPads() 已经全清，所以这里给的就是「重建后应该点亮的那些」）
-    const wantHit = new Array(16).fill(-1);
-    const wantHold = new Array(16).fill(-1);
-    for (const n of notes) {
-      const s = n.state;
-      if (s === "holding") wantHold[n.index] = n.endT;
-      else if (s === "flashing") wantHit[n.index] = n.t + FLASH;
-    }
-    const gotHit = new Array(16).fill(-1);
-    const gotHold = new Array(16).fill(-1);
-    for (const h of r.padHits) gotHit[h.pad] = h.until;
-    for (const h of r.padHolds) gotHold[h.pad] = h.to;
-    assert.deepEqual(gotHit, wantHit, `第 ${step} 步闪烁灯`);
-    assert.deepEqual(gotHold, wantHold, `第 ${step} 步长押灯`);
+    const { active, cursor, passed } = seekNotes(notes, chartT);
+    assert.equal(cursor, notes.filter(note => note.t <= chartT).length);
+    assert.equal(passed, ref.passed);
+    assert.deepEqual(active, notes.flatMap((note, i) => {
+      const state = ref.states[i];
+      if (state === "holding") return [[note, null]];
+      if (state === "flashing") return [[note, note.t + FLASH]];
+      return [];
+    }), `seeking to ${chartT}`);
   }
 });
 
-test("rebuildNoteStates：连续小幅拖动只改动手边那几颗音（不整谱重刷）", () => {
-  const notes = [];
-  for (let i = 0; i < 500; i++) {
-    notes.push({ t: i * 0.1, endT: null, kind: "tap", index: i % 16, state: "pending" });
-  }
-  applyRebuild(notes, 0, [], 0, 0);                // 首次：把 [0, cursor) 全刷一遍（一次性）
-  const r = applyRebuild(notes, Core.firstAfter(notes, 10), [], 10.05, 0);
-  assert.ok(r.updates.length <= 2, `只该动 1~2 颗，实际 ${r.updates.length}`);
+test("a full-length hold and distant seeks do not scan crossed notes", () => {
+  let reads = 0;
+  const notes = Array.from({ length: 10000 }, (_, i) => ({
+    get t() { reads++; return i * 0.1; },
+    index: i % 16,
+    kind: i === 0 ? "hold" : "tap",
+    endT: i === 0 ? 1000 : null,
+  }));
+  seekNotes(notes, 20);
+  reads = 0;
+  const { active, passed } = seekNotes(notes, 998);
+  assert.equal(active[0][0], notes[0]);
+  assert.equal(passed, 9981);
+  assert.ok(reads <= 80, `read ${reads} note heads after indexing`);
 });
 
 test("长押算两颗 note：尾判计入总 note 与连击（头判 / 尾判 / 全部）", () => {
@@ -302,17 +275,7 @@ test("长押算两颗 note：尾判计入总 note 与连击（头判 / 尾判 / 
   assert.equal(notes[0].endT, 1);
   assert.equal(notes[1].t, 2);
 
-  const at = (t, prev = { cursor: 0, active: [] }) =>
-    Core.rebuildNoteStates(notes, prev.cursor, prev.active, t, {
-      flash: FLASH, maxHold: parsed.maxHold, holdEnds: parsed.holdEnds,
-    });
-  const seq = [];
-  let st = { cursor: 0, active: [] };
-  for (const t of [0.1, 0.5, 1.0, 2.1, 99]) {
-    const r = at(t, st);
-    seq.push([t, r.passed]);
-    st = { cursor: r.cursor, active: r.active };
-  }
+  const seq = [0.1, 0.5, 1.0, 2.1, 99].map(t => [t, seekNotes(notes, t).passed]);
   // 0.1：头判过 → 1；0.5：还在长押里 → 1；1.0：尾判过 → 2；
   // 2.1：tap 过 → 3；99：全过 → 3 = nTotal（满连就是总 note 数）
   assert.deepEqual(seq, [[0.1, 1], [0.5, 1], [1.0, 2], [2.1, 3], [99, 3]]);
@@ -350,9 +313,9 @@ test('cached chart parsing isolates playback mutations and reapplies numbering o
  const parse=Core.cachedChartParser();
  const chart={meta:{},time:[{beat:[0,0,1],bpm:120}],note:[{beat:[0,0,1],index:0},{beat:[1,0,1],index:1}]};
  const a=parse(chart,{max:1});assert.deepEqual(a.notes.map(n=>n.seq),[1,1]);
- a.notes[0].state='done';a.notes[0].t=999;a.holdEnds.push(999);
+ a.notes[0].flashEnd=42;a.notes[0].t=999;a.holdEnds.push(999);
  // A cache hit must avoid rebuilding time maps from the raw beat array.
  Object.defineProperty(chart.note[0],'beat',{get(){throw Error('reparsed raw chart')}});
  const b=parse(chart,{max:0});assert.deepEqual(b.notes.map(n=>n.seq),[1,2]);
- assert.equal(b.notes[0].state,'pending');assert.equal(b.notes[0].t,0);assert.equal(b.holdEnds.length,0);
+ assert.equal(b.notes[0].flashEnd,null);assert.equal(b.notes[0].t,0);assert.equal(b.holdEnds.length,0);
 });

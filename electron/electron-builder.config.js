@@ -32,7 +32,9 @@ async function preparePortable() {
 
 // 打包就是把代码发出去，许可 / 素材说明跟着走（MIT 要求随副本附带版权与许可声明）
 const extraResources = [
-  { from: fs.existsSync(path.resolve(__dirname,'../frontend')) ? '../frontend' : '../jubeat_viewer/player/static', to: "frontend" },
+  { from: process.env.JUBEAT_BUNDLE_FRONTEND ||
+      (fs.existsSync(path.resolve(__dirname, '../frontend')) ? '../frontend' : '../jubeat_viewer/player/static'),
+    to: "frontend", filter: ["**/*", "!**/background-stories-data.js"] },
   { from: "../docs/README-electron.txt", to: "README-electron.txt" },
   { from: "../LICENSE", to: "LICENSE" },
   { from: "../THIRD-PARTY.md", to: "THIRD-PARTY.md" },

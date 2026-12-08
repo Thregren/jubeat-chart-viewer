@@ -3,6 +3,7 @@ import contextlib
 import functools
 import http.client
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -121,6 +122,10 @@ class StoryBuildTests(unittest.TestCase):
                 package_common(output, archive, rebuild=False)
                 with ZipFile(archive) as package:
                     names = package.namelist()
+                    isolated = parent / 'portable'
+                    package.extractall(isolated)
+                subprocess.run([sys.executable, '-I', str(isolated / '启动查看器.py'), '--help'],
+                               cwd=isolated, check=True, capture_output=True, timeout=10)
                 self.assertIn('static/' + payload, names)
                 self.assertNotIn('static/' + old_payload, names)
                 self.assertFalse(any(stories.PREVIOUS in name for name in names))
@@ -135,13 +140,19 @@ class StoryBuildTests(unittest.TestCase):
 class DirectoryTests(unittest.TestCase):
     def test_no_mcz_or_old_metadata_and_partial_install(self):
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp); fixture(root)
+            root=Path(temp); entry=fixture(root)
+            manifest_path = root / 'data/library.json'
+            manifest = json.loads(manifest_path.read_bytes())
+            manifest['songs'] = [dict(entry, id='root/resource')]
+            write(root, 'data/library.json', manifest)
             instance=library.Library(root); instance.load()
-            public=json.loads(instance.published_response()[0]); song=public['songs'][0]
+            public=json.loads(instance.published_response()[0])
+            self.assertEqual([s['id'] for s in public['songs']], ['root/resource'])
+            song=instance.get('v/only')
             self.assertEqual(song['assets']['audio'], 'songs/v/only/bgm.wav')
             self.assertTrue(song['resourceOnly']); self.assertEqual(song['charts'], [])
             self.assertEqual(song['missing'], ['cover','charts/BSC'])
-            self.assertEqual(len(instance.songs),1)
+            self.assertEqual(len(instance.songs),2)
             # 部分安装：只列了版本索引，未安装的那个不报错、也不出现在索引里
             self.assertEqual(public['versionIndexes'], ['data/versions/v.json', 'data/versions/uninstalled.json'])
 

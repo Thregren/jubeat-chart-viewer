@@ -85,7 +85,7 @@ def finalize(site, previous=None):
             original = re.search(pattern, old, re.S)
             if original:
                 text = re.sub(pattern, lambda _: original[0], text, count=1, flags=re.S)
-        text = re.sub(r'((?:src|href)=["\'])static/', lambda m: m[1] + '../static/', text)
+        text = re.sub(r'((?:src|href)=["\'])(static/|data/library\.json)', lambda m: m[1] + '../' + m[2], text)
         pages[page] = text
     # Validate every page before writing anything. Call inside SiteTransaction.
     write(entry, home)

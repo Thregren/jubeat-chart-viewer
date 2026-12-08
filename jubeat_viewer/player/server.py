@@ -18,14 +18,13 @@ import mimetypes
 import os
 import sys
 import traceback
-import threading
-import socket
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 import config
 import markers
 import media
+from media import BoundedHTTPServer
 import thumbs
 from library import Library
 from source_revision import source_revision
@@ -33,51 +32,6 @@ from source_revision import source_revision
 JSON_CT = "application/json; charset=utf-8"
 
 LIB = Library()
-
-
-class BoundedHTTPServer(ThreadingHTTPServer):
-    daemon_threads = True
-    def __init__(self, *args, **kwargs):
-        self.slots = threading.BoundedSemaphore(48)
-        self.connections = set()
-        self.connection_lock = threading.Lock()
-        super().__init__(*args, **kwargs)
-
-    def process_request(self, request, address):
-        if not self.slots.acquire(blocking=False):
-            self.shutdown_request(request)
-            return
-        request.settimeout(30)
-        with self.connection_lock:
-            self.connections.add(request)
-        try:
-            super().process_request(request, address)
-        except BaseException:
-            self._release(request)
-            self.shutdown_request(request)
-            raise
-
-    def _release(self, request):
-        with self.connection_lock:
-            self.connections.discard(request)
-        self.slots.release()
-
-    def process_request_thread(self, request, address):
-        try:
-            super().process_request_thread(request, address)
-        finally:
-            self._release(request)
-
-    def server_close(self):
-        with self.connection_lock:
-            connections = list(self.connections)
-        for conn in connections:
-            try:
-                conn.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            conn.close()
-        super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -118,14 +72,11 @@ class Handler(BaseHTTPRequestHandler):
         self._responded = True
         super().send_response(code, message)
 
-    def _accepts_gzip(self) -> bool:
-        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
-
     def _send_bytes(self, code: int, body: bytes, ctype: str,
                     extra: dict | None = None, compress: bool = False) -> None:
         headers = dict(self.BASE_HEADERS)
         headers.update(extra or {})
-        if compress and len(body) >= config.GZIP_MIN_BYTES and self._accepts_gzip():
+        if compress and len(body) >= config.GZIP_MIN_BYTES and media.accepts_gzip(self.headers.get("Accept-Encoding", "")):
             body = gzip.compress(body, compresslevel=6)
             headers["Content-Encoding"] = "gzip"
             headers["Vary"] = "Accept-Encoding"
@@ -143,15 +94,9 @@ class Handler(BaseHTTPRequestHandler):
         extra: dict = {"Cache-Control": cache}
         if etag:
             tag = '"%s"' % hashlib.sha1(body).hexdigest()[:20]
-            if self.headers.get("If-None-Match") == tag:
-                self.send_response(304)
-                self.send_header("ETag", tag)
-                self.send_header("Cache-Control", cache)
-                for k, v in self.BASE_HEADERS.items():
-                    self.send_header(k, v)
-                self.end_headers()
+            extra.update({"ETag": "W/" + tag, "Vary": "Accept-Encoding"})
+            if media.not_modified(self, self._hdr(extra)):
                 return
-            extra["ETag"] = tag
         self._send_bytes(code, body, JSON_CT, extra, compress=True)
 
     def _error(self, message: str, code: int = 400) -> None:
@@ -274,15 +219,9 @@ class Handler(BaseHTTPRequestHandler):
     def _data_library(self) -> None:
         body, compressed, tag = LIB.published_response()
         headers = {"Cache-Control": "no-cache", "ETag": tag, "Vary": "Accept-Encoding"}
-        validators = [value.strip().removeprefix("W/")
-                      for value in self.headers.get("If-None-Match", "").split(",")]
-        if "*" in validators or tag.removeprefix("W/") in validators:
-            self.send_response(304)
-            for key, value in self._hdr(headers).items():
-                self.send_header(key, value)
-            self.end_headers()
+        if media.not_modified(self, self._hdr(headers)):
             return
-        if len(body) >= config.GZIP_MIN_BYTES and self._accepts_gzip():
+        if len(body) >= config.GZIP_MIN_BYTES and media.accepts_gzip(self.headers.get("Accept-Encoding", "")):
             body = compressed
             headers["Content-Encoding"] = "gzip"
         return self._send_bytes(200, body, JSON_CT, headers)
@@ -390,19 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         ctype = media.guess_ctype(dest.name)
         if dest.suffix in {".html", ".js", ".css"}:
             ctype += "; charset=utf-8"
-        # 静态文件开发时改动频繁：用 ETag 重新校验，别让浏览器拿旧的 JS
-        stat = dest.stat()
-        tag = '"%s-%s"' % (stat.st_mtime_ns, stat.st_size)
-        if self.headers.get("If-None-Match") == tag:
-            self.send_response(304)
-            self.send_header("ETag", tag)
-            self.send_header("Content-Length", "0")
-            for k, v in self.BASE_HEADERS.items():
-                self.send_header(k, v)
-            self.end_headers()
-            return
-        return media.stream_file(self, dest, ctype,
-                                 self._hdr({"ETag": tag, "Cache-Control": "no-cache"}))
+        return media.stream_file(self, dest, ctype, self._hdr({"Cache-Control": "no-cache"}))
 
     def _serve_marker(self, rel: str) -> None:
         dest = markers.asset_path(rel)

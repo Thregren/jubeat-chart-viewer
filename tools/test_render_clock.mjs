@@ -8,12 +8,15 @@ const playerScript = name => fs.readFileSync(new URL(`../jubeat_viewer/player/st
 const renderSource = playerScript('app-render');
 
 test('renderer rebuilds crossed notes on a backwards media sample without duplicating combo',()=>{
- const note={t:10,index:0,kind:'tap',state:'pending'};
+ const note={t:10,index:0,kind:'tap'};
  const state={notes:[note],noteCursor:0,activeNotes:[],hitUntil:Array(16).fill(-1),combo:0};
- const A={QUERY:new URLSearchParams(),state,bumpCombo(){state.combo++},pulseGlow(){},rebuildVisualState(t){
-  const r=Core.rebuildNoteStates(state.notes,state.noteCursor,state.activeNotes,t,{flash:.14,maxHold:0,holdEnds:[]});
-  for(const u of r.updates){u.note.state=u.state;if(u.flashEnd!=null)u.note.flashEnd=u.flashEnd;}
-  state.noteCursor=r.cursor;state.activeNotes=r.active;state.combo=r.passed;
+ const A={QUERY:new URLSearchParams(),Core,state,bumpCombo(){state.combo++},pulseGlow(){},rebuildVisualState(t){
+  state.activeNotes.length = 0;
+  state.noteCursor = Core.visitActiveNotes(state.notes, t, .14, (note, flashEnd) => {
+    note.flashEnd = flashEnd;
+    state.activeNotes.push(note);
+  });
+  state.combo = Core.countPassed(state.notes, t, state.noteCursor);
  }};
  // Expose the real private function only inside this VM, not in the product API.
  vm.runInNewContext(renderSource.replace('    FLASH,','    advanceNotes,\n    FLASH,'),{window:{JubeatApp:A}});
@@ -78,8 +81,8 @@ test('startup shares one promise and one paint, including reentrant calls', asyn
   finishLibrary({});
   await startup;
   assert.equal(A.main(), startup);
-  assert.deepEqual(calls, ['assert', 'options', 'panel', 'events', 'ready', 'zoom', 'version', 'visibility',
-    'timer', 'service', 'library', 'markers', 'sound', 'shared:EXT', 'pause']);
+  assert.deepEqual(calls, ['assert', 'library', 'options', 'panel', 'events', 'ready', 'zoom', 'version',
+    'visibility', 'timer', 'service', 'markers', 'sound', 'shared:EXT', 'pause']);
 });
 
 test('frame ownership cancels the base loop and repaints immediately on handoff', () => {

@@ -46,7 +46,7 @@ test('marker window retains historical holds, releases and equal-time ordering',
   assert.deepEqual(Array.from(context.markerWindow(9, 10, 10)), state.notes);
 });
 
-test('hold windows skip blocks of expired holds and preserve inclusive boundaries', () => {
+test('hold windows skip expired holds and preserve inclusive boundaries', () => {
   let reads = 0;
   state.notes = Array.from({length: 1000}, (_, t) => ({
     t, kind: 'hold', get endT() { reads++; return t === 3 ? 999 : t + 1; },

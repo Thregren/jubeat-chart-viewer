@@ -1,13 +1,13 @@
 // Manual comparative probe: URL [script-directory] [output.json].
 // Canvas bytes estimate RGBA backing stores, not process/GPU memory.
 // Synchronous paint timings measure JS/Canvas submission, not frame presentation.
-import {chromium} from 'playwright';
+import { launchBrowser } from './fixture.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 const [base,source,output]=process.argv.slice(2);
 assert(base,'Pass a viewer URL with song, chart and paused=1 parameters');
-const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE || undefined,args:['--autoplay-policy=no-user-gesture-required']});
+const browser=await launchBrowser({autoplay: true});
 try {
  const page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:2});
  const errors=[],replaced=[];page.on('pageerror',e=>errors.push(e.message));

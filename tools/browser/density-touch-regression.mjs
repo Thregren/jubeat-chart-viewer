@@ -1,12 +1,9 @@
-import { chromium } from 'playwright';
+import { launchBrowser, fixtureUrl } from './fixture.mjs';
 import assert from 'node:assert/strict';
 
-const base = process.argv[2];
-if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) {
-  throw new Error('A local synthetic browser fixture is required');
-}
+const base = fixtureUrl();
 
-const browser = await chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE || undefined});
+const browser = await launchBrowser();
 try {
   for (const width of [390, 320]) {
     const context = await browser.newContext({viewport:{width,height:900}, deviceScaleFactor:2, isMobile:true, hasTouch:true});

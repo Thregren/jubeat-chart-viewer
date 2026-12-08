@@ -110,6 +110,19 @@ test('matches rounded arcade times by pad and action and rejects unrelated event
   assert.equal(playbackNumbers(memo, [notes[0], { ...notes[1], index: 3 }], 2 / events.tick_hz), null);
 });
 
+test('arcade tempo matching prefers the first nearby segment and falls back beyond the metadata', () => {
+  const chart = chartAt([], [{ beat: 0, bpm: 120 }, { beat: 1 / 16, bpm: 60 }, { beat: 1, bpm: 90 }]);
+  const events = { tick_hz: 64, events: [
+    { tick: 64, command: 'PLAY', value: 1 },
+    { tick: 3, command: 'TEMPO', value: 250000 },
+    { tick: 2, command: 'TEMPO', value: 250000 },
+    { tick: 192, command: 'TEMPO', value: 250000 },
+    { tick: 208, command: 'PLAY', value: 2 },
+  ] };
+  const groups = create(chart, { events }).measures.flatMap(measure => measure.groups);
+  assert.deepEqual(groups.map(group => group.beat), [1.015625, 4.015625]);
+});
+
 test('preserves exact times when an estimated grid cannot fit distinct strikes', () => {
   const chart = chartAt([{ beat: 0.26, index: 2 }, { beat: 0.2601, index: 2 }]);
   chart.meta = { rhythm_grid: { version: 1, origin_chart_seconds: 0, status: 'estimated' } };

@@ -30,6 +30,11 @@ def inspect(base):
         path=relative.decode()
         status,asset,_=request(path,'HEAD')
         check('immutable frontend '+path,status==200 and 'immutable' in asset.get('cache-control',''))
+    picker = re.search(rb'<ul id="versionList"[^>]*>', html)
+    if picker:
+        logo_extension = 'q80.webp' if b'data-logo-extension="q80.webp"' in picker[0] else 'png'
+        status, image, _ = request('static/version-logo-jubeat-unit.' + logo_extension, 'HEAD')
+        check('U’nit version logo', status == 200 and image.get('content-type') == 'image/' + logo_extension.split('.')[-1])
     status,_,body=request('static/release.json')
     check('small release metadata',status==200 and len(body)<4096 and isinstance(json.loads(body).get('version'),str))
     # .asset-history.json / .build-sources.json leak every published file hash and the

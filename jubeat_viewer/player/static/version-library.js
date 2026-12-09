@@ -5,6 +5,7 @@
   const toggle = document.getElementById('btnVersionLibrary');
   const list = document.getElementById('versionList');
   if (!toggle || !list) return;
+  const logoExtension = list.dataset.logoExtension === 'q80.webp' ? 'q80.webp' : 'png';
   const otherFilters = [els.holdFilter, els.sortSelect, els.levelFilter, els.difficultyFilter, els.sortDirection];
   const logos = new Set(['jubeat', 'jubeat-plus', 'jukebeat', '音乐魔方', 'jubeat-ripples', 'jubeat-knit', 'jubeat-copious', 'jubeat-saucer',
     'jubeat-saucer-fulfill', 'jubeat-prop', 'jubeat-qubell', 'jubeat-clan', 'jubeat-festo',
@@ -18,7 +19,7 @@
   const songCounts = new Map();
   function logoPath(version) {
     const logoId = logoAliases.get(version) || version;
-    return logos.has(logoId) ? A.resourcePath(`static/version-logo-${logoId}.png`) : '';
+    return logos.has(logoId) ? A.resourcePath(`static/version-logo-${logoId}.${logoExtension}`) : '';
   }
   function refresh() {
     if (!active) return;

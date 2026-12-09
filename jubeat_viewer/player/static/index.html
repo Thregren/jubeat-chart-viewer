@@ -8,41 +8,41 @@
   <title>jubeat 谱面确认</title>
   <meta name="theme-color" content="#0a0d14" />
   <link rel="preload" as="fetch" fetchpriority="high" href="data/library.json" crossorigin="anonymous" />
-  <link rel="manifest" href="static/manifest.json?v=0.7.50" />
-  <link rel="icon" type="image/png" sizes="32x32" href="static/favicon-v2.png?v=0.7.50" />
-  <link rel="apple-touch-icon" sizes="180x180" href="static/apple-touch-icon-v2.png?v=0.7.50" />
+  <link rel="manifest" href="static/manifest.json?v=0.7.51" />
+  <link rel="icon" type="image/png" sizes="32x32" href="static/favicon-v2.png?v=0.7.51" />
+  <link rel="apple-touch-icon" sizes="180x180" href="static/apple-touch-icon-v2.png?v=0.7.51" />
   <!-- nginx 给 js/css 挂了 12h 缓存：改完 static/ 下任何一个文件都要把 ?v= 一起改掉
        （下面几个都要改，漏一个那个文件就会继续吃 12h 缓存）。 -->
   <!-- player-styles -->
-  <link rel="stylesheet" href="static/radar.css?v=0.7.50">
-  <link rel="stylesheet" href="static/style.css?v=0.7.50&ui=welcome-20261117&memo-view=4" />
-  <link rel="stylesheet" href="static/theme-early.css?v=0.7.50" />
-  <link rel="stylesheet" href="static/theme-late.css?v=0.7.50" />
-  <link rel="stylesheet" href="static/theme-panel.css?v=0.7.50" />
+  <link rel="stylesheet" href="static/radar.css?v=0.7.51">
+  <link rel="stylesheet" href="static/style.css?v=0.7.51&ui=welcome-20261117&memo-view=4" />
+  <link rel="stylesheet" href="static/theme-early.css?v=0.7.51" />
+  <link rel="stylesheet" href="static/theme-late.css?v=0.7.51" />
+  <link rel="stylesheet" href="static/theme-panel.css?v=0.7.51" />
   <!-- /player-styles -->
-  <template id="record-style"><link rel="stylesheet" href="static/record.css?v=0.7.50" /></template>
+  <template id="record-style"><link rel="stylesheet" href="static/record.css?v=0.7.51" /></template>
 </head>
 <body>
   <div id="app">
     <aside class="sidebar hidden" id="sidebar">
       <header class="brand">
+        <div class="brand-identity">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div class="brand-text">
+            <h1>
+              <span>Jubeat Viewer</span>
+              <!-- 版本号写在这里（tools/set_version.py 会一起同步），app.js 启动时
+                   再用 script 标签上的 ?v= 覆盖一次 —— 两层都改，就不会出现
+                   「HTML 更新了但脚本被缓存住」导致这里空着的情况。 -->
+              <span class="brand-ver" id="brandVer" title="前端版本">v0.7.51</span>
+            </h1>
+            <p class="brand-credit">由 Thregren 开发</p>
+          </div>
+        </div>
         <button id="btnSidebar" class="icon-btn sidebar-toggle" type="button"
                 title="收起曲库" aria-label="收起曲库"><span aria-hidden="true">←</span></button>
-        <div class="brand-identity">
-        <div class="brand-mark" aria-hidden="true">
-          <span></span><span></span><span></span><span></span>
-        </div>
-        <div class="brand-text">
-          <h1>
-            <span>Jubeat Viewer</span>
-            <!-- 版本号写在这里（tools/set_version.py 会一起同步），app.js 启动时
-                 再用 script 标签上的 ?v= 覆盖一次 —— 两层都改，就不会出现
-                 「HTML 更新了但脚本被缓存住」导致这里空着的情况。 -->
-            <span class="brand-ver" id="brandVer" title="前端版本">v0.7.50</span>
-          </h1>
-          <p class="brand-credit">由 Thregren 开发</p>
-        </div>
-        </div>
         <details class="brand-about">
           <summary>关于</summary>
           <div class="brand-about-panel">
@@ -516,50 +516,50 @@
   </dialog>
 
   <!-- player-bootstrap -->
-  <script src="static/sfx.js?v=0.7.50&ui=clap"></script>
-  <script src="static/song-links.js?v=0.7.50"></script>
-  <template id="story-index"><script src="static/background-stories-index.js?v=0.7.50"></script></template>
-  <script src="static/background-stories.js?v=0.7.50"></script>
-  <script src="static/core.js?v=0.7.50"></script>
-  <script src="static/runtime.js?v=0.7.50"></script>
-  <script src="static/services.js?v=0.7.50"></script>
+  <script src="static/sfx.js?v=0.7.51&ui=clap"></script>
+  <script src="static/song-links.js?v=0.7.51"></script>
+  <template id="story-index"><script src="static/background-stories-index.js?v=0.7.51"></script></template>
+  <script src="static/background-stories.js?v=0.7.51"></script>
+  <script src="static/core.js?v=0.7.51"></script>
+  <script src="static/runtime.js?v=0.7.51"></script>
+  <script src="static/services.js?v=0.7.51"></script>
   <!-- 录制预设必须在播放器读取设置前应用。 -->
-  <template id="record-code"><script src="static/record.js?v=0.7.50&ui=clap"></script></template>
-  <script src="static/optional-assets.js?v=0.7.50"></script>
+  <template id="record-code"><script src="static/record.js?v=0.7.51&ui=clap"></script></template>
+  <script src="static/optional-assets.js?v=0.7.51"></script>
   <!-- /player-bootstrap -->
   <!-- player-controls -->
   <!-- 播放器逻辑分九层，共用 window.JubeatApp；顺序不能动（后面的层解构前面的层） -->
-  <script src="static/version-data.js?v=0.7.50"></script>
-  <script src="static/app-base.js?v=0.7.50&ui=clap"></script>
-  <script src="static/directory.js?v=0.7.50"></script>
-  <script src="static/app-audio.js?v=0.7.50&ui=clap"></script>
-  <script src="static/first-marker.js?v=0.7.50"></script>
-  <script src="static/app-marker.js?v=0.7.50&ui=hold-arrow-opacity&memo=2"></script>
-  <template id="radar-core"><script src="static/radar.js?v=0.7.50"></script></template>
-  <template id="radar-references"><script src="static/radar-references.js?v=0.7.50"></script></template>
-  <script src="static/app-radar.js?v=0.7.50"></script>
-  <script src="static/app-density.js?v=0.7.50&radar=20261117&memo=1"></script>
-  <script src="static/rhythm-timeline.js?v=0.7.50&division=6"></script>
-  <script src="static/app-timeline.js?v=0.7.50&division=6"></script>
-  <script src="static/list-images.js?v=0.7.50"></script>
-  <script src="static/visitor-queue.js?v=0.7.50"></script>
-  <script src="static/app-visitors.js?v=0.7.50&ui=chart-loads-20261102"></script>
-  <script src="static/app-library.js?v=0.7.50&ui=welcome-20261117&memo=1"></script>
-  <script src="static/library-filters.js?v=0.7.50&ui=version-picker-20261112"></script>
-  <script src="static/marker-library.js?v=0.7.50&ui=version-picker-20261112"></script>
-  <script src="static/version-library.js?v=0.7.50&ui=version-picker-20261112-2"></script>
-  <script src="static/app-player.js?v=0.7.50"></script>
-  <script src="static/app-render.js?v=0.7.50&memo-view=1"></script>
-  <script src="static/app-wiring.js?v=0.7.50&ui=clap"></script>
-  <template id="video-media-code"><script src="static/video-media.js?v=0.7.50"></script></template>
-  <template id="video-aac-code"><script src="static/video-aac.js?v=0.7.50"></script></template>
-  <template id="video-aac-worker"><script src="static/video-aac-worker.js?v=0.7.50"></script></template>
-  <template id="video-export-code"><script src="static/video-export.js?v=0.7.50"></script></template>
-  <template id="memo-core"><script src="static/memo-generator.js?v=0.7.50&memo-view=6"></script></template>
-  <script src="static/app-memo.js?v=0.7.50&memo-view=7"></script>
+  <script src="static/version-data.js?v=0.7.51"></script>
+  <script src="static/app-base.js?v=0.7.51&ui=clap"></script>
+  <script src="static/directory.js?v=0.7.51"></script>
+  <script src="static/app-audio.js?v=0.7.51&ui=clap"></script>
+  <script src="static/first-marker.js?v=0.7.51"></script>
+  <script src="static/app-marker.js?v=0.7.51&ui=hold-arrow-opacity&memo=2"></script>
+  <template id="radar-core"><script src="static/radar.js?v=0.7.51"></script></template>
+  <template id="radar-references"><script src="static/radar-references.js?v=0.7.51"></script></template>
+  <script src="static/app-radar.js?v=0.7.51"></script>
+  <script src="static/app-density.js?v=0.7.51&radar=20261117&memo=1"></script>
+  <script src="static/rhythm-timeline.js?v=0.7.51&division=6"></script>
+  <script src="static/app-timeline.js?v=0.7.51&division=6"></script>
+  <script src="static/list-images.js?v=0.7.51"></script>
+  <script src="static/visitor-queue.js?v=0.7.51"></script>
+  <script src="static/app-visitors.js?v=0.7.51&ui=chart-loads-20261102"></script>
+  <script src="static/app-library.js?v=0.7.51&ui=welcome-20261117&memo=1"></script>
+  <script src="static/library-filters.js?v=0.7.51&ui=version-picker-20261112"></script>
+  <script src="static/marker-library.js?v=0.7.51&ui=version-picker-20261112"></script>
+  <script src="static/version-library.js?v=0.7.51&ui=version-picker-20261112-2"></script>
+  <script src="static/app-player.js?v=0.7.51"></script>
+  <script src="static/app-render.js?v=0.7.51&memo-view=1"></script>
+  <script src="static/app-wiring.js?v=0.7.51&ui=clap"></script>
+  <template id="video-media-code"><script src="static/video-media.js?v=0.7.51"></script></template>
+  <template id="video-aac-code"><script src="static/video-aac.js?v=0.7.51"></script></template>
+  <template id="video-aac-worker"><script src="static/video-aac-worker.js?v=0.7.51"></script></template>
+  <template id="video-export-code"><script src="static/video-export.js?v=0.7.51"></script></template>
+  <template id="memo-core"><script src="static/memo-generator.js?v=0.7.51&memo-view=6"></script></template>
+  <script src="static/app-memo.js?v=0.7.51&memo-view=7"></script>
   <!-- /player-controls -->
-  <script src="static/app.js?v=0.7.50&memo=1"></script>
-  <script src="static/app-welcome.js?v=0.7.50"></script>
-  <script src="static/app-exc.js?v=0.7.50"></script>
+  <script src="static/app.js?v=0.7.51&memo=1"></script>
+  <script src="static/app-welcome.js?v=0.7.51"></script>
+  <script src="static/app-exc.js?v=0.7.51"></script>
 </body>
 </html>

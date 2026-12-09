@@ -2271,7 +2271,7 @@ body:not(.private-play-active) .stage .pad .idx {
 .library-tools.marker-picker-active > :not(#listCount) { display:none; }
 
 /* Balance the header around one shared 40px control line. */
-.brand { display:grid; grid-template-columns:40px minmax(0,1fr) 40px; gap:8px; align-items:center; }
+.brand { display:grid; grid-template-columns:minmax(0,1fr) repeat(2,40px); gap:8px; align-items:center; }
 .brand-identity { display:flex; align-items:center; gap:8px; min-width:0; min-height:40px; }
 .brand-identity .brand-mark { width:32px; height:32px; flex:0 0 32px; }
 .brand-identity h1 { gap:4px; letter-spacing:.06em; }

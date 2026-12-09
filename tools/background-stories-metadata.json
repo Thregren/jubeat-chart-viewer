@@ -1,0 +1,640 @@
+{
+  "documentCount": 2449,
+  "documentCountsBySourceVersion": {
+    "jubeat": 59,
+    "jubeat-ave": 77,
+    "jubeat-beyond-ave": 143,
+    "jubeat-clan": 184,
+    "jubeat-copious": 94,
+    "jubeat-festo": 273,
+    "jubeat-knit": 98,
+    "jubeat-plus": 765,
+    "jubeat-prop": 171,
+    "jubeat-qubell": 132,
+    "jubeat-ripples": 54,
+    "jubeat-saucer": 268,
+    "jubeat-saucer-fulfill": 102,
+    "音乐魔方": 29
+  },
+  "issues": [
+    {
+      "order": "21",
+      "reason": "no exact unique title match in jubeat-ripples",
+      "source": "02_jubeat_ripples歌曲背景.md",
+      "title": "PROMiSE"
+    },
+    {
+      "order": "33",
+      "reason": "no exact unique title match in jubeat-ripples",
+      "source": "02_jubeat_ripples歌曲背景.md",
+      "title": "フルカラープログラム"
+    },
+    {
+      "order": "50",
+      "reason": "non-stable ID claim ignored; no exact unique title in jubeat-ripples",
+      "source": "02_jubeat_ripples歌曲背景.md",
+      "title": "ワープ"
+    },
+    {
+      "order": "113",
+      "reason": "explicit ID not found in library: arcade_60001010",
+      "source": "07_jubeat_prop歌曲背景.md",
+      "title": "君をのせて feat.sayurina [ 2 ]"
+    },
+    {
+      "order": "116",
+      "reason": "explicit ID not found in library: arcade_60001013",
+      "source": "07_jubeat_prop歌曲背景.md",
+      "title": "女々しくて [ 2 ]"
+    },
+    {
+      "order": "10",
+      "reason": "explicit ID not found in library: jubeatchina_991000009",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "HYPERBOUNCE"
+    },
+    {
+      "order": "11",
+      "reason": "explicit ID not found in library: jubeatchina_995000001",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "初次见面"
+    },
+    {
+      "order": "12",
+      "reason": "explicit ID not found in library: jubeatchina_995000002",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "袖手旁棺"
+    },
+    {
+      "order": "13",
+      "reason": "explicit ID not found in library: jubeatchina_995000003",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "自电感应"
+    },
+    {
+      "order": "4",
+      "reason": "explicit ID not found in library: jubeatchina_990000004",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "Iris"
+    },
+    {
+      "order": "8",
+      "reason": "explicit ID not found in library: jubeatchina_991000006",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "Wildfire"
+    },
+    {
+      "order": "9",
+      "reason": "explicit ID not found in library: jubeatchina_991000008",
+      "source": "15_jubeat_china歌曲背景.md",
+      "title": "Conflict"
+    }
+  ],
+  "mappedDocumentCount": 2437,
+  "mappingCounts": {
+    "exact-title-over-stale-id": 7,
+    "stable-id": 2384,
+    "title-and-version": 46,
+    "unresolved": 12
+  },
+  "recordCount": 2430,
+  "schemaVersion": 2,
+  "sourceDocuments": 16,
+  "unresolvedCount": 12,
+  "unresolvedDocuments": [
+    {
+      "containsBracketedChart": false,
+      "digest": "74e731623ce5d5f11ed2064c0eb8c02c9446f4bc97fdfe533156c9072d443247",
+      "fields": [],
+      "id": null,
+      "order": "21",
+      "sections": [
+        {
+          "text": "- 原曲艺人：MiChi；jubeat收录为翻唱。[S3][S5]\n- 署名：作词MiChi；作曲Tomokazu Matsuzawa；编曲Tomokazu“T.O.M.”Matsuzawa。[S3]\n- 单曲发行：2008-10-22；主流厂牌出道单曲，不等同首次独立发行。[S3][S4]\n- 合作背景：au Smart Sports CM；采访记载广告2008-09-20开播。[S3][S4]",
+          "title": "原作与署名"
+        },
+        {
+          "text": "《PROMiSE》是 MiChi 于2008年10月22日推出的主流厂牌出道单曲，而非其第一次发表音乐：发行日采访同时提到她已在此前推出独立专辑《MiChi MadNesS》。歌曲由本人作词，Tomokazu Matsuzawa 作曲并以 Tomokazu“T.O.M.”Matsuzawa 署名编曲，与 au Smart Sports 广告合作；广告先于实体发行曝光，不应把广告开播日等同唱片发行日。[S3][S4]\n\n真正的写作背景可由本人说明落实。她在采访中解释，歌词开头的年份指向1995年：阪神・淡路大震灾成为她回英国的契机之一，当时不会英语，在陌生语言环境中遇到新的挑战，歌手志向也逐渐增强。因此她选择这个年份表示人生转折和重新出发，并不是说歌曲在1995年已经写成。她希望把困难与希望平等地分享给听众，通过共感减轻负担，而非扮演高高在上的拯救者。[S1]\n\n同年12月的公开广播活动报道又记录她对本曲的直接介绍：对象是为梦想努力的人，希望他们即使遇到难关也不要放弃。这与发行日采访形成相互补充的作者证词，使本曲的鼓舞主题不必仅靠歌词猜测。不过目前材料没有提供松澤的旋律起草过程、录音设备或各版本混音流程，不将这些空白补成故事。[S2]",
+          "title": "中文背景"
+        },
+        {
+          "text": "ripples 初期默认翻唱曲，BPM140，BSC/ADV/EXT等级2/5/7，物量166/368/499。[S5] 原档1:59游戏时长本轮尚未独立复核；原档2009-08-05具体稼动日也保留待核。游戏翻唱演员/编曲人与MiChi商业录音不可混用。",
+          "title": "jubeat ripples 首上与取得条件"
+        },
+        {
+          "text": "1. [livedoor：MiChi 发行日采访第3页](https://news.livedoor.com/article/detail/3868105/?p=3)（实读）\n2. [なんば経済新聞：MiChi 公开奖播现场报道](https://namba.keizai.biz/headline/640/)（实读）\n3. [歌ネット：PROMiSE 署名](https://www.uta-net.com/song/70790/)（实读）\n4. [livedoor：MiChi 发行日采访第1页](https://news.livedoor.com/article/detail/3868105/)（实读）\n5. [jubeat@Wiki：ripples 初期曲表](https://w.atwiki.jp/jubeat/pages/124.html)（实读）",
+          "title": "来源与实际支持事实"
+        },
+        {
+          "text": "- 创作主题有本人直接解释；作曲及录音细节未找到。\n- 游戏时长1:59和精确稼动日沿用原档待核；匿名翻唱人员未知。",
+          "title": "核验结论"
+        }
+      ],
+      "source": "02_jubeat_ripples歌曲背景.md",
+      "sourceVersion": "jubeat-ripples",
+      "title": "PROMiSE"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "23b804ea2dce3c24363f5e8f607c047bc17235987310d9573623abfd5de1935a",
+      "fields": [],
+      "id": null,
+      "order": "33",
+      "sections": [
+        {
+          "text": "- 已核验：原唱为 UNISON SQUARE GARDEN；作词、作曲为田淵智也，编曲署名为乐队；jubeat 档案记为 180-193 BPM、1:27，等级 3 / 6 / 7。\n- 已核验：歌曲收录于迷你专辑《流星前夜》，原发行日为 2008-01-16；Tower Records 的再版页面仍以该日标示原发行。\n- 已核验：ORICON 的《流星前夜》专辑页也列出《フルカラープログラム》，可交叉确认录音载体。",
+          "title": "原作与档案"
+        },
+        {
+          "text": "- 未核验／现有证据不支持：没有找到可靠的动画官网、唱片公司 tie-up 标注或 ORICON 曲目页把《フルカラープログラム》标为动画主题曲、片尾曲或插入曲。\n- 已核验：现有唱片页把它明确放在《流星前夜》迷你专辑中，RemyWiki 的 Trivia 也没有动画 tie-up 记载。\n- 结论：正式稿不应根据“UNISON SQUARE GARDEN 有动画歌曲”这一乐队层面的印象，把本曲写成动画关联曲。若需要写动画关联，必须补到具体作品与使用位置的原生来源；当前状态为“动画关联未证实”。",
+          "title": "动画关联核查"
+        },
+        {
+          "text": "- 已核验：这是乐队较早的迷你专辑曲，早于 ripples 约一年半进入街机曲库；不能把 2008 年迷你专辑发行日当成 jubeat 收录日。\n- 已核验：唱片页显示其为《流星前夜》的收录曲，而不是后来另发的独立单曲。",
+          "title": "背景"
+        },
+        {
+          "text": "- 已核验：列于 jubeat ripples 的 Default Songs 表，属初版默认曲。\n- 未核验：没有找到 KONAMI 对本曲的逐曲解锁公告。",
+          "title": "jubeat 中的位置"
+        },
+        {
+          "text": "1. [Tower Records：《流星前夜》原版](https://tower.jp/item/2351650)：迷你专辑、2008-01-16 原发行日及收录曲。\n2. [Tower Records：《流星前夜》再版](https://tower.jp/item/4886679)：原发行日与曲目的交叉核对。\n3. [ORICON：《流星前夜》](https://contents.oricon.co.jp/prof/382336/products/1319197/1/)：专辑档案与《フルカラープログラム》收录关系。\n4. [RemyWiki：Full color program](https://remywiki.com/Full_color_program)：词曲编、BPM、时长、等级、首次登场与无 tie-up 记载。",
+          "title": "来源"
+        }
+      ],
+      "source": "02_jubeat_ripples歌曲背景.md",
+      "sourceVersion": "jubeat-ripples",
+      "title": "フルカラープログラム"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "3d167eeeb2f4cf2346c523c89ebfef1a79f6fee9879ddd2d8841b094c3b42038",
+      "fields": [
+        {
+          "label": "乐队",
+          "value": "lego big morl"
+        },
+        {
+          "label": "作词、作曲",
+          "value": "lego big morl"
+        },
+        {
+          "label": "原曲载体",
+          "value": "TSUTAYA 限定免费租借单曲 CD《ワープ》"
+        },
+        {
+          "label": "该企划的官方标注日期",
+          "value": "2008-04-22"
+        },
+        {
+          "label": "后续专辑",
+          "value": "首张专辑《Quartette Parade》，2009-01-28"
+        },
+        {
+          "label": "BPM",
+          "value": "173-183"
+        },
+        {
+          "label": "jubeat Length",
+          "value": "1:51"
+        },
+        {
+          "label": "ripples 时期等级与物量",
+          "value": "BASIC 2 / 170，ADVANCED 5 / 336，EXTREME 7 / 523"
+        },
+        {
+          "label": "首次音乐游戏收录",
+          "value": "jubeat ripples"
+        },
+        {
+          "label": "ripples 取得方式",
+          "value": "新增默认曲，无需解禁"
+        },
+        {
+          "label": "版本性质",
+          "value": "授权歌曲，收录本人演唱版本"
+        }
+      ],
+      "id": null,
+      "order": "50",
+      "sections": [
+        {
+          "text": "原版不是普通的商业单曲首发，而是 lego big morl 与全国 TSUTAYA 合作的三个月限定免费租借单曲 CD。乐队官网把企划记为 2008 年 4 月，富士电视台节目档案给出 2008.04.22；RemyWiki 用“ワープ EP”概括这一载体，但不应因此臆造一个未核实的零售 EP 发行日。乐队首张迷你专辑《Tuesday and Thursday》于 2008 年 6 月 11 日发行，歌曲后来又收入 2009 年 1 月 28 日的首张专辑《Quartette Parade》。",
+          "title": "原作、发行与载体"
+        },
+        {
+          "text": "歌词借唱针、时间轴和“ワープ”的跳跃意象，写人想摆脱过去与未来的牵引、主动掌握时间的冲动。乐队 2006 年在大阪结成，这首歌通过全国 TSUTAYA 的免费租借扩大认知，据 BARKS 报道借出超过 3 万次。它先以低成本试听企划进入听众视野，再随首张专辑完成正式流通，这种传播路径本身就是作品背景的一部分。",
+          "title": "中文背景"
+        },
+        {
+          "text": "本曲随 ripples 新增，属于初版开放的默认本人演唱曲，不需要解禁。ripples 等级为 2/5/7，物量为 170/336/523；jubeat@Wiki 的 523 后带问号，因此本档把它视为有来源疑点的记录，不与后续版本混同。",
+          "title": "在 ripples 中的位置"
+        },
+        {
+          "text": "1. [RemyWiki：ワープ](https://remywiki.com/Warp)  \n   支持：乐队与词曲署名、BPM 与 Length、ripples 首次收录、ripples 等级与物量、2009 年专辑收录。\n2. [富士电视台：LEGO BIG MORL 节目档案](https://www.fujitv.co.jp/FACTORY/CS0175/0002pro.html)  \n   支持：乐队结成背景、2008 年 4 月的 TSUTAYA 期间限定免费租借企划、2008.04.22 「ワープ」 的精确日期与载体，以及《Tuesday and Thursday》2008-06-11 发行。\n3. [BARKS：ワープ免费租借报道](https://barks.jp/news/609173/)  \n   支持：全国 TSUTAYA 免费租借企划及借出超过 3 万次。\n4. [Rockin'on：首张专辑《Quartette Parade》报道](https://rockinon.com/news/detail/15804)  \n   支持：2009-01-28 发行首张正规专辑，收录《ワープ》与早期迷你专辑中的《nice to》，全辑 13 曲。\n5. [jubeat@Wiki：ripples 新曲分类](https://w.atwiki.jp/jubeat/pages/225.html)  \n   支持：本曲列入 ripples 新增默认曲中的“本人演唱曲”；页面可能需通过浏览器完成站点验证。",
+          "title": "资料来源"
+        }
+      ],
+      "source": "02_jubeat_ripples歌曲背景.md",
+      "sourceVersion": "jubeat-ripples",
+      "title": "ワープ"
+    },
+    {
+      "containsBracketedChart": true,
+      "digest": "fa58ced8f044c8e5483a97111785516a5cdfec1d61ff380de1e40b5216af93d6",
+      "fields": [
+        {
+          "label": "曲名",
+          "value": "君をのせて feat.sayurina [ 2 ]"
+        },
+        {
+          "label": "艺术家",
+          "value": "新井 大樹"
+        },
+        {
+          "label": "收录定位",
+          "value": "jubeat prop 期新增 HOLD 谱面。原曲来自吉卜力动画《天空の城ラピュタ》主题曲，jubeat 收录版本为新井大樹 feat.sayurina 的授权改编/翻唱，不是 KONAMI 原创。"
+        }
+      ],
+      "id": "arcade_60001010",
+      "order": "113",
+      "sections": [
+        {
+          "text": "RemyWiki 记载本曲 BPM 140，并保留新井 大樹的艺人署名。jubeat 侧的既有整理显示该改编/翻唱版先在 mobile 侧 jubeat plus 出现，后进入街机 jubeat；prop 的变化点是追加 [ 2 ] HOLD 谱面。",
+          "title": "背景知识"
+        },
+        {
+          "text": "prop 曲表中的 君をのせて feat.sayurina [ 2 ] 应按 HOLD 谱面理解。jubeat@Wiki 与 BEMANICN 都把该条目列入 prop 变更；Otoge Station 曲表也能定位到同一条目。",
+          "title": "jubeat prop 位置"
+        },
+        {
+          "text": "1. RemyWiki：《君をのせて feat.sayurina [ 2 ]》，访问日期 2026-11-01。原文未能直接访问。\n2. jubeat@Wiki：君をのせて feat.sayurina 条目与 jubeat prop 曲表，访问日期 2026-11-01。\n3. BEMANICN：jubeat prop 变更与解禁整理，访问日期 2026-11-01。\n4. Otoge Station：jubeat prop 曲表，访问日期 2026-11-01。\n5. Wikipedia：《天空の城ラピュタ》及其主题曲相关条目，访问日期 2026-11-01。",
+          "title": "资料来源"
+        },
+        {
+          "text": "- 授权关系只能按“授权改编/翻唱”记录，不应进一步写许可形态或权利链细节。\n- jubeat plus 与街机版在艺人署名、谱面结构上的差异需分别核对，本档案只处理 prop 期条目。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "07_jubeat_prop歌曲背景.md",
+      "sourceVersion": "jubeat-prop",
+      "title": "君をのせて feat.sayurina [ 2 ]"
+    },
+    {
+      "containsBracketedChart": true,
+      "digest": "91cdca65177d451a1d4216f1ea9f67d800f62370604652d20238f996c25dac02",
+      "fields": [
+        {
+          "label": "曲名",
+          "value": "女々しくて [ 2 ]"
+        },
+        {
+          "label": "艺术家",
+          "value": "ゴールデンボンバー"
+        },
+        {
+          "label": "收录定位",
+          "value": "授权原曲。jubeat prop 期为既有曲目追加 [ 2 ] HOLD 谱面；曲身为商业乐队原曲，不是 KONAMI 原创或翻唱。"
+        }
+      ],
+      "id": "arcade_60001013",
+      "order": "116",
+      "sections": [
+        {
+          "text": "RemyWiki 记载本曲 BPM 143，ゴールデンボンバー为艺人名。既有整理显示该曲先经 mobile 侧 jubeat plus 进入，后在街机 copious 期收录；prop 的变化点是 HOLD 谱面。",
+          "title": "背景知识"
+        },
+        {
+          "text": "prop 曲表中的 女々しくて [ 2 ] 应按 HOLD 谱面理解。jubeat@Wiki、BEMANICN 与 Otoge Station 均可定位 prop 期条目；BEMANICN 记有 Step Lv.25 解禁，需与活动原文核对。",
+          "title": "jubeat prop 位置"
+        },
+        {
+          "text": "1. RemyWiki：《女々しくて [ 2 ]》，访问日期 2026-11-01。原文未能直接访问。\n2. jubeat@Wiki：女々しくて条目与 jubeat prop 曲表，访问日期 2026-11-01。\n3. BEMANICN：jubeat prop 变更与解禁整理，访问日期 2026-11-01。\n4. Otoge Station：jubeat prop 曲表，访问日期 2026-11-01。\n5. Wikipedia：ゴールデンボンバー及其单曲条目，访问日期 2026-11-01。",
+          "title": "资料来源"
+        },
+        {
+          "text": "- mobile/街机的署名与收录时间应分开核对，本档案只确认 prop 期 HOLD 谱面。\n- 商业歌曲的发行版本和游戏收录版本可能不同，不应互相替换。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "07_jubeat_prop歌曲背景.md",
+      "sourceVersion": "jubeat-prop",
+      "title": "女々しくて [ 2 ]"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "550409186d0adf9eb94f714a28306b00515e7115c11bd28a2d5982c89eb8282f",
+      "fields": [
+        {
+          "label": "艺术家",
+          "value": "EBIMAYO"
+        },
+        {
+          "label": "唱片",
+          "value": "2022-04-24《GOODCOLLECTION EX》"
+        },
+        {
+          "label": "版本",
+          "value": "第3轨Extended；第10轨Short Edit（bonus）"
+        },
+        {
+          "label": "中国版社区历史等级",
+          "value": "3／6／9.2；游戏长度、BPM、Notes待核"
+        }
+      ],
+      "id": "jubeatchina_991000009",
+      "order": "10",
+      "sections": [
+        {
+          "text": "本曲与《GOODBOUNCE》的关系不是只靠标题猜测。EBIMAYO在自己发布的Short Edit说明中直接说，前作YouTube播放突破一百万后，让曲子作了一次夸张的“升级”；他同时明确称这一音轨为《GOODCOLLECTION EX》收录曲的音游长度版本。这提供了实际的发表契机，但并不意味着它是某游戏委约。\n\n作者的专辑特设页把Extended和Short Edit分别排为第3及第10轨，后者标为附赠曲；《GOODBOUNCE (Akeos Remix)》又是另一个独立条目。故本曲既不能直接等同2016原作，也不能与Akeos的重混互换。\n\n发行日期方面，专辑官网和Bandcamp都写2022年4月24日，优先于玩家日志的4月23日；作者Short Edit另在5月公开，并预告5月20日进入流媒体。这些是不同载体的阶段，不必硬合为同一天。至于具体音色怎样变化、jubeat是否采用公开Short Edit的完全相同混音，仍需进一步原始资料。",
+          "title": "背景知识"
+        },
+        {
+          "text": "本地总表归于jubeat-china；独立游戏观察列3／6／9.2。本条用作者材料明确版本关系，不把他机种的GOODBOUNCE谱面参数挪用。",
+          "title": "jubeat-china 位置"
+        },
+        {
+          "text": "1. [EBIMAYO：HYPERBOUNCE Short Edit原作说明](https://soundcloud.com/3131m47o/ebimayo-hyperbounce-short-edit)：前作YouTube百万播放触发升级；本音轨为音游长度版，另预告5月20日流媒体。\n2. [AB-Sounds：GOODCOLLECTION EX特设页](https://ab-sounds.com/abs-010/)：M3发行4月24日；Extended第3、Short Edit附赠第10；Akeos Remix另轨。\n3. [EBIMAYO：HYPERBOUNCE Extended发行页](https://ab-sounds.bandcamp.com/track/hyperbounce-extended)：Extended发行日期4月24日；听众评价不当作者证词。\n4. [音ゲーチェッカー：中国版HYPERBOUNCE记录](https://note.com/eager_yeti6246/n/n04011b0aac11)：中国版列3/6/9.2；其专辑4月23日与原作者4月24日异文不采用。",
+          "title": "资料来源"
+        },
+        {
+          "text": "三条独立文献为逐曲作者说明、唱片企划、游戏观察；同专辑商店页合并发行根。\nGOODBOUNCE百万播放为作者自述，不等同本轮独立核验历史播放量；采用作者归因措辞。\n未采纳歌迷所谓精神续作当额外来源；jubeat母带仍待核。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "HYPERBOUNCE"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "8950264f33fd7aa9e466010968ff7103c4f7f663e9fe557af042eda9c151d937",
+      "fields": [
+        {
+          "label": "艺术家",
+          "value": "扭蛋姬／GachaHime扭蛋姬樂隊"
+        },
+        {
+          "label": "唱片标题",
+          "value": "初次見面Storyteller"
+        },
+        {
+          "label": "唱片载体",
+          "value": "2024-09-16《黑夜燃盡之時Reborn in Chaos》第1轨，4:07"
+        },
+        {
+          "label": "社区游戏等级",
+          "value": "2／6／8；游戏时长、BPM、Notes待核"
+        }
+      ],
+      "id": "jubeatchina_995000001",
+      "order": "11",
+      "sections": [
+        {
+          "text": "《初次见面》有独立于游戏的唱片发行：Amazon Music所列《黑夜燃盡之時Reborn in Chaos》把它列为开场曲，使用中英并列名“初次見面Storyteller”，版权标为扭蛋姬、秀动发行。唱片的4分07秒不能直接当作jubeat剪辑长度。\n\n2025年2月的元宵音乐会报道进一步记载，乐队在深圳万象前海演唱了这首歌。它证明作品在进入中国版jubeat之前已有公开舞台传播；报道对青春和勇气的描述是记者评价，并非作词人解释创作动机。\n\n游戏日志所嵌的作者MV摘要把拍摄与Wota艺／舞蹈挑战活动关联，但原MV本轮受访问限制，暂仅作第三方所保存的发表线索，不升格为已读作者访谈。词曲分工、最初写作场景与具体录音安排仍需直接制作材料。",
+          "title": "背景知识"
+        },
+        {
+          "text": "本地总表归于jubeat-china；社区记录列2／6／8。未将演出或唱片日期写成游戏加入日。",
+          "title": "jubeat-china 位置"
+        },
+        {
+          "text": "1. [Amazon Music：黑夜燃盡之時曲表](https://music.amazon.com.br/albums/B0DH2P55DR)：第1轨初次見面Storyteller，4:07，扭蛋姬版权及秀动发行。\n2. [环球新闻网：2025元宵音乐会报道](https://www.worldwidenews.cn/hq/list/110718.html)：记载扭蛋姬在深圳万象前海演唱初次见面；不把记者赞语当作者动机。\n3. [音ゲーチェッカー：中国版曲目观察](https://note.com/eager_yeti6246/n/n04011b0aac11)：本曲2/6/8；嵌入MV摘要提舞蹈挑战，原页未核。",
+          "title": "资料来源"
+        },
+        {
+          "text": "三份资料支持发行、舞台与游戏沿革，未取得直接创作动机。\n原MV BV1sm421G7Zj及演出视频BV1v4tVzJEPG返回412停止，不计源。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "初次见面"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "413655553a0e791d5bb269c7b691efe839c98e02ca2fbb4bbcb1d10fc7bfdec9",
+      "fields": [
+        {
+          "label": "艺术家",
+          "value": "扭蛋姬／GachaHime扭蛋姬樂隊"
+        },
+        {
+          "label": "唱片题名",
+          "value": "袖手旁棺It's you, It’s me"
+        },
+        {
+          "label": "唱片",
+          "value": "2024-09-16《黑夜燃盡之時Reborn in Chaos》第3轨，4:16"
+        },
+        {
+          "label": "社区游戏等级",
+          "value": "1／5／7；其他游戏参数待核"
+        }
+      ],
+      "id": "jubeatchina_995000002",
+      "order": "12",
+      "sections": [
+        {
+          "text": "发行目录把《袖手旁棺》列为《黑夜燃盡之時Reborn in Chaos》的第三曲，配有英文副题“It's you, It’s me”。这个副题是发行元数据，不应拿社区对中文题名的日译替代。唱片列4分16秒，目前没有核实游戏使用的剪辑是否与它同一混音。\n\n第三方游戏日志嵌入了乐队原创MV的标题及部分署名，能够提供追索原件的方向，但本轮直接打开原视频遇到412限制。故不把截断的编曲名单补全，也不把宣传标题推演成作者亲历某次社会事件。曲名与“袖手旁观”的文字关系可以看见，具体写作缘由仍不能据此编造。\n\n本轮只有发行目录与游戏观察两条可读相关来源，未达到三源要求。独立采访、完整制作表及原MV说明均列为待补，而不是以乐队主页或同张唱片的另一商店镜像补数。",
+          "title": "背景知识"
+        },
+        {
+          "text": "本地总表归于jubeat-china；社区记录1／5／7。准确入库日与游戏母带待核。",
+          "title": "jubeat-china 位置"
+        },
+        {
+          "text": "1. [Amazon Music：黑夜燃盡之時曲表](https://music.amazon.com.br/albums/B0DH2P55DR)：第3轨中文及英文副题，4:16；唱片发行日。\n2. [音ゲーチェッカー：中国版曲目观察](https://note.com/eager_yeti6246/n/n04011b0aac11)：本曲1/5/7，提供乐队原创MV链接及截断摘要。",
+          "title": "资料来源"
+        },
+        {
+          "text": "仅2条独立可读相关来源，未达最低3源；不把其他歌曲的音乐会报道挪给本曲。\n原MV https://www.bilibili.com/video/BV1Am421E7hV 返回412停止；搜索可见人员未据此填为已核。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "袖手旁棺"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "4cbfc561b1f8b05f27ce39a5bd97dd25c537cf3f2455e03bb7f37ef34bfd75c5",
+      "fields": [
+        {
+          "label": "总表原艺术家字段",
+          "value": "幕星银"
+        },
+        {
+          "label": "公开作者账户及社区写法",
+          "value": "慕星银（保留本地字段，标记异文）"
+        },
+        {
+          "label": "原曲公开线索",
+          "value": "2023-05-19 MV；原页访问受限，日期由第三方保存"
+        },
+        {
+          "label": "游戏BPM、长度、等级、Notes",
+          "value": "待核"
+        }
+      ],
+      "id": "jubeatchina_995000003",
+      "order": "13",
+      "sections": [
+        {
+          "text": "本地艺人栏作“幕星银”，而公开乐队账户与中国版研究日志都作“慕星银”。这应作为身份字段异文保留，不能不加说明地把两个字混用，也暂不从同音就推断不同乐队。\n\n第三方游戏日志嵌入的原MV摘要，将《自电感应》称为首张专辑的先行单曲，并说其他曲目还在录制；原视频本轮不可读，因此这些只能标为转录线索。可直接读取的乐队2024年首专巡演公告，另以电子时代的想象与朦胧情绪解释《二进制白日梦》的整体构思，说明风格融合及旋律、律动取向。但公告没有逐曲点名《自电感应》，不能把整个专辑的动机不加区分地写成该曲作者自述。\n\n目前尚缺本曲完整信用表、专辑最终收录表与逐曲制作说明。没有用同名歌曲列在大型演出许可清单这一点强行确认具体表演者，也没有拿同一乐队2026年的其他单曲来充作本曲三源。",
+          "title": "背景知识"
+        },
+        {
+          "text": "本地总表归于jubeat-china；玩家日志把本曲放在2026-03-10新增组，须待厂商原始曲表确认。",
+          "title": "jubeat-china 位置"
+        },
+        {
+          "text": "1. [音ゲーチェッカー：中国版自电感应记录](https://note.com/eager_yeti6246/n/n04011b0aac11)：曲名、慕星银写法及MV先行单曲摘要；原MV未核。\n2. [慕星银：二进制白日梦首专巡演公告](https://www.bilibili.com/opus/935840092130377745)：作者直接说明首专总体电子时代想象、风格与旋律律动取向；未点本曲，仅上下文。",
+          "title": "资料来源"
+        },
+        {
+          "text": "本曲最低相关来源仅1组；专辑总体自述不计本曲最低三源，仍待补2组。\n原MV https://www.bilibili.com/video/BV13u411x7rM/ 普通读取返回412，停止。\n济宁2025-06-11演出许可已读，只列同名题目未逐项配作者，不作本曲身份或演出证明。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "自电感应"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "786d58ee12d491f96864673bb138e8ebe3d0af5b85964c7afedcb8bdf218ecb2",
+      "fields": [
+        {
+          "label": "署名",
+          "value": "GLACIA Sound Team \" Florist\""
+        },
+        {
+          "label": "署名状态",
+          "value": "保留总库原记录；公开资料差异见正文"
+        },
+        {
+          "label": "BPM / 时长",
+          "value": "未获得足够独立可读证据"
+        },
+        {
+          "label": "来源状态",
+          "value": "不足3条，待补"
+        }
+      ],
+      "id": "jubeatchina_990000004",
+      "order": "4",
+      "sections": [
+        {
+          "text": "本曲的总库记录署GLACIA Sound Team \"Florist\"。当前实际读到的社区文章也列此名义，并记录后续Future与GENESA MUSIC \"Florist\"写法。[1] 保留这些名义作为待官方裁定的历史差异，不据此识别Florist的真实身份。\n\n这首中国版《Iris》不能与IIDX中HuΣeR及紫村花澄署名的同名曲、米津玄師《IRIS OUT》混同；社区条目也特别提醒前一种同名混淆。[1] 尚无歌曲专属作者评论，因此植物花语、封面寓意或创作契机均不作为确定背景。现阶段资料不足，不能把此条包装为已完善。",
+          "title": "背景知识"
+        },
+        {
+          "text": "仅研究现行中国大陆《jubeat音乐魔方》条目，不替换为日版同名曲。场测、正式运营及后续更名须分别记录。[1]",
+          "title": "jubeat 收录位置"
+        },
+        {
+          "text": "1. 音ゲーチェッカー：新版中国版独自曲观察，https://note.com/eager_yeti6246/n/n04011b0aac11 ：已实际读取；列本曲为中国版原创曲；仅采曲名/名义记录，不采推测",
+          "title": "资料来源"
+        },
+        {
+          "text": "- 未达到3条独立可读相关来源，保持证据不足草稿。\n- BEMANICN403、巴哈403、Fandom402，未重试或绕过；其搜索摘要不计入来源。\n- note引用相同实机视频，二者按同观察证据链合并；不采note中的AI词源、人员雇佣和版权归属猜测。\n- 暂无主创访谈、正式曲评或录音制作材料；不能编造创作动机。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "Iris"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "118b5fafbb49b37e856d569b7b6740eb4db9dbdd844c11d2f48fff58a26c1477",
+      "fields": [
+        {
+          "label": "艺术家",
+          "value": "USAO"
+        },
+        {
+          "label": "早期载体",
+          "value": "《Massive Circlez 9》，2019年秋M3；作者预告10月27日，数字页列10月30日"
+        },
+        {
+          "label": "后续收录",
+          "value": "《XTREME》数字页日期2021-01-05"
+        },
+        {
+          "label": "中国版社区等级",
+          "value": "3／8／10.2；游戏BPM、Notes、长度待核"
+        }
+      ],
+      "id": "jubeatchina_991000006",
+      "order": "8",
+      "sections": [
+        {
+          "text": "USAO本人2019年10月20日的SoundCloud发布直接将《Wildfire》标为Frenchcore，并预告10月27日秋M3的《Massive CircleZ 9》。这把作品的源头放在同人唱片发行，而不是后来某台商业音游的专属委约。厂牌Bandcamp列同一合辑的日期为10月30日，属于不同发布记录，不能悄悄把两天合成一个唯一首发日。\n\n作者个人专辑《XTREME》的数字页面随后也收录此曲，日期为2021年1月5日；这是后续载体，不是原曲创作日期。此处保留标题大小写差异，但不据大小写认定两首不同作品。\n\nCHUNITHM社区对其2023年收录特别记有人声采样的处理变化；这一点只适用于该机种的观察，不能外推jubeat也用了相同处理。当前缺少USAO说明为何选用这些声音、怎样设计低频或标题起因的可读逐曲采访；作者给出的曲风标签也不能替代完整创作背景。",
+          "title": "背景知识"
+        },
+        {
+          "text": "本地总表归于jubeat-china；中国版观察记录正式运营时收录Wildfire并列3／8／10.2。未把CHUNITHM的208 BPM与谱面值直接移填。",
+          "title": "jubeat-china 位置"
+        },
+        {
+          "text": "1. [USAO：Wildfire原始发布说明](https://soundcloud.com/usao926/usao-wildfire)：作者标Frenchcore，预告2019-10-27秋M3 Massive CircleZ 9。\n2. [Massive New Krew：Wildfire发行页](https://massivenewkrew.bandcamp.com/track/wildfire)：合辑Massive Circlez9收录，数字页列10月30日。\n3. [USAO：XTREME中的WildFire](https://usao.bandcamp.com/track/wildfire)：后续XTREME数字发行日期2021-01-05。\n4. [CHUNITHM Wiki：Wildfire](https://wikiwiki.jp/chunithmwiki/Wildfire)：2023-10-26该游戏追加；社区记采样有所处理，仅限该游戏。\n5. [音ゲーチェッカー：中国版Wildfire记录](https://note.com/eager_yeti6246/n/n04011b0aac11)：正式运营记录本曲及3/8/10.2。",
+          "title": "资料来源"
+        },
+        {
+          "text": "2019两种日期分开保留；SoundCloud预告和厂牌目录同一发行链。\n具体创作动机、采样来源与jubeat使用哪次母带尚待核。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "Wildfire"
+    },
+    {
+      "containsBracketedChart": false,
+      "digest": "1a651650b8ddabcb191db093d3f660f9f9e72adc9a1a09011555caf320bcd4c4",
+      "fields": [
+        {
+          "label": "艺术家（总表）",
+          "value": "siromaru.vs.CRANKY"
+        },
+        {
+          "label": "原作署名",
+          "value": "siromaru + cranky；影像：iimo；人声：pico（后续官方长版信用）"
+        },
+        {
+          "label": "原作",
+          "value": "BOF2011，第57号，2011-09-18登记；原BMS BPM 160"
+        },
+        {
+          "label": "中国版社区等级",
+          "value": "2／6／9.9；游戏剪辑和Notes待核"
+        }
+      ],
+      "id": "jubeatchina_991000008",
+      "order": "9",
+      "sections": [
+        {
+          "text": "《conflict》并非首先为中国版jubeat制作。原始BOF2011投稿页仍可读取：它以siromaru + cranky名义参赛，影像由iimo负责，类型自定为HARMONIC SCHRANZ，登记时间是2011年9月18日。原页说明制作环境不公开，因此不能替作者补写具体软件或采样库。\n\n后续《Groundbreaking Edit》给出更细的合作分工：siromaru负责节奏和效果音，cranky负责结构、和声与旋律，pico演唱。两人的发行曲评也解释长版调整：siromaru特别处理过门与效果音，避免延长后单调；cranky则认为两人的Schranz与Rave风格比预想中更兼容。这是真实可读的制作证言，但对象是长版发行，不自动证明jubeat采用了那条完整长版母带。\n\n中国版艺人显示、原BMS署名及长版信用需要互相参照而不互相覆盖。关于人声语言的来源、歌词具体意义和最早合作如何发起，本轮没有直接作者材料，故不复述网友的拟声歌词或擅自给其赋义。",
+          "title": "背景知识"
+        },
+        {
+          "text": "本地总表归于jubeat-china；观察记录列2／6／9.9。本条保留原作与后续长版的制作背景，不把旧BMS难度映射为jubeat难度。",
+          "title": "jubeat-china 位置"
+        },
+        {
+          "text": "1. [BOF2011：conflict原始投稿页](https://manbow.nothing.sh/event/event.cgi?action=More_def&event=74&num=57)：作者、影像、HARMONIC SCHRANZ、160 BPM及登记日；制作环境不公开。\n2. [GroundbreakinG：siromaru作品与作者曲评](https://gdbg.tv/artist/siromaru)：长版节奏效果音/结构和声旋律/人声分工；作者解释长版过门音效与风格兼容。\n3. [音ゲーチェッカー：中国版conflict记录](https://note.com/eager_yeti6246/n/n04011b0aac11)：中国版记录conflict及2/6/9.9。",
+          "title": "资料来源"
+        },
+        {
+          "text": "原始投稿与官方长版曲评是两份不同制作材料；长版音轨不自动认定为游戏母带。\n当前无作者逐字歌词或语言解释，故不抄拟声歌词。",
+          "title": "核验边界"
+        }
+      ],
+      "source": "15_jubeat_china歌曲背景.md",
+      "sourceVersion": "音乐魔方",
+      "title": "Conflict"
+    }
+  ]
+}

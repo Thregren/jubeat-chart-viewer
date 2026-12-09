@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {gzipSync} from 'node:zlib';
 import {createRequire} from 'node:module';
 const Runtime = createRequire(import.meta.url)('../jubeat_viewer/player/static/runtime.js');
 const Core = createRequire(import.meta.url)('../jubeat_viewer/player/static/core.js');
@@ -137,7 +138,10 @@ test('inactive designs stay within the decoded budget without evicting the curre
 });
 
 const atlasPath = 'markers/atlas/sheet.png';
-function atlasFixture({createImageBitmap, Image, URL, recording = false} = {}) {
+function atlasFixture({
+  createImageBitmap, Image, URL, DecompressionStream, ImageData, recording = false,
+  readBytes = async () => new ArrayBuffer(24), pngSize = () => ({width:6,height:2}),
+} = {}) {
   const requests = [], timers = new Map(), services = new Map();
   const frames = [[0,0,2,2,1], [2,0,2,2,1], [4,0,2,2,1]];
   const design = {id:'atlas',dir:'atlas',prefix:'atlas',name:'Atlas',ma:frames.length,h:{},
@@ -149,11 +153,11 @@ function atlasFixture({createImageBitmap, Image, URL, recording = false} = {}) {
     markerCfg:{designs:[],design:null,images:new Map(),window:{}},PATHS:{markers:'manifest.json',markersBase:'markers/'},
     encPath:String,STORAGE:{marker:'marker'},store(){},requestPaint(){},el:()=>({}),DEFAULT_MARKER_DESIGN:'atlas'};
   const window = {JubeatApp:A,JubeatRuntime:{...Runtime,readJSON:async()=>({designs:[design]}),
-    readBytes:async()=>new ArrayBuffer(24),pngSize:()=>({width:6,height:2})},createImageBitmap,setTimeout:setTimer};
+    readBytes,pngSize},createImageBitmap,DecompressionStream,setTimeout:setTimer};
   const document = {createElement:()=>({getContext:()=>({drawImage(){canvasCrops++;}})})};
-  vm.runInNewContext(source,{window,document,EventTarget,Event,AbortController,Blob,Image,URL,
+  vm.runInNewContext(source,{window,document,EventTarget,Event,AbortController,Blob,Image,URL,DecompressionStream,ImageData,Response,
     setTimeout:setTimer,clearTimeout:id=>timers.delete(id),
-    fetch:async url=>{requests.push(url);return {ok:true};}});
+    fetch:async url=>{requests.push(url);return {ok:true,url};}});
   return {A,design,requests,timers,release:()=>services.get('markerResources').dispose(),canvasCrops:()=>canvasCrops};
 }
 
@@ -230,6 +234,38 @@ test('playback decodes a compact atlas once and uses source rectangles', async (
   assert.equal(closed, 1);
 });
 
+test('HTTP-decoded Brotli and legacy gzip palettes expand to identical first frames', async () => {
+  const packed = Buffer.alloc(38);
+  packed.write('JBP2');
+  [6,2,2,2,0,0].forEach((value,index) => packed.writeUInt32LE(value,4+index*4));
+  packed.set([12,12,27,27,91,91,130,130],30);
+  const expected = new Uint8ClampedArray(Array(12).fill([12,27,91,130]).flat());
+  for (const payload of [packed, gzipSync(packed)]) {
+    const h = atlasFixture({
+      DecompressionStream,
+      ImageData: class {
+        constructor(data, width, height) {Object.assign(this,{data,width,height});}
+      },
+      readBytes: async response => response instanceof Response
+        ? Runtime.readBytes(response,1024)
+        : Uint8Array.from(payload).buffer,
+      async createImageBitmap(image) {
+        assert.deepEqual(image.data, expected);
+        return {width:image.width,height:image.height,close(){}};
+      },
+    });
+    const atlas = h.design.atlases.MA;
+    atlas.playbackSheet = {file:'atlas/cached.webp',height:2,blocks:'atlas/marker.bin'};
+    await h.A.loadMarkers(true);
+    assert.deepEqual(h.requests, ['manifest.json','markers/atlas/marker.bin']);
+    for (let i = 0; i < atlas.rects.length; i++) {
+      const frame = h.A.markerPrimitives.frameImage(h.A.markerPrimitives.frameUrl(h.design,'MA',i));
+      assert(h.A.markerPrimitives.ready(frame));
+    }
+    h.release();
+  }
+});
+
 test('native atlas decode reuses fetched bytes, revokes object URLs and handles CSP rejection', async () => {
   for (const outcome of ['load','blob blocked','both fail','abort']) {
     const decoded = [], revoked = [];
@@ -289,6 +325,27 @@ test('a failed playback WebP retries the full PNG before activating the first Ma
   }
 });
 
+test('the first approach preloads frames from the compact sheet and the full atlas', async () => {
+  const h = atlasFixture({
+    readBytes: async response => Uint8Array.of(response.url.endsWith('/approach-first.png') ? 1 : 2).buffer,
+    pngSize: bytes => ({width:6, height:new Uint8Array(bytes)[0]}),
+    createImageBitmap: async (input, x, y, width, height) => ({
+      width:width ?? 6, height:height ?? new Uint8Array(await input.arrayBuffer())[0], close(){},
+    }),
+  });
+  const atlas = h.design.atlases.MA;
+  atlas.rects = [[0,0,2,1,1],[2,0,2,1,1],[0,1,2,1,1]];
+  atlas.playbackSheet = {file:'atlas/approach-first.png',height:1};
+  await h.A.loadMarkers(true);
+  assert(h.requests.includes('markers/atlas/approach-first.png'));
+  assert(h.requests.includes(atlasPath));
+  const marker = h.A.markerPrimitives;
+  for (let i = 0; i < h.design.ma; i++) {
+    assert(marker.ready(marker.frameImage(marker.frameUrl(h.design, 'MA', i))));
+  }
+  h.release();
+});
+
 test('early default Marker fetches follow the script base and respect saved or native choices', () => {
   const helper = fs.readFileSync(new URL('../jubeat_viewer/player/static/marker-preload.js', import.meta.url), 'utf8');
   function links(saved, extra = {}, search = '') {
@@ -303,7 +360,7 @@ test('early default Marker fetches follow the script base and respect saved or n
     vm.runInNewContext(helper,scope);
     return result;
   }
-  const expected = ['ma','h4'].map(channel=>({rel:'preload',as:'fetch',...(channel==='ma'?{fetchPriority:'low'}:{}),crossOrigin:'anonymous',
+  const expected = ['ma','h4'].map(channel=>({rel:'preload',as:'fetch',fetchPriority:channel==='ma'?'low':'high',crossOrigin:'anonymous',
     href:'https://example.test/viewer/markers/skin/'+channel+'.webp'}));
   assert.deepEqual(links(null), expected);
   assert.deepEqual(links('tm0004'), expected);

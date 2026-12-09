@@ -38,7 +38,7 @@ function timers() {
     },
   };
 }
-function player({protocol="",nativeFallback=false,query="",userAgent="",fetchAudio}={}){
+function player({protocol="",nativeFallback=false,query="",userAgent="",brands,fetchAudio}={}){
  const time=timers(),plays=[],sessions=[],toasts=[],rebuilt=[];let fetches=0,now=1000;
  const perf={now:()=>now};
  const element=()=>({classList:{toggle(){}},style:{},attributes:new Map(),setAttribute(name,value){this.attributes.set(name,value)}});
@@ -50,7 +50,7 @@ function player({protocol="",nativeFallback=false,query="",userAgent="",fetchAud
  const Runtime={...R,AudioSession:class extends R.AudioSession{constructor(){super(time);sessions.push(this)}}};
  const document={hidden:false, listeners:{},addEventListener(type,fn){this.listeners[type]=fn;}};
  const window={JubeatApp:A,JubeatServices:{...Services,audioHeader:()=>({duration:60,sampleRate:48000,channels:2})},JubeatRuntime:Runtime,addEventListener(){},AudioContext:class{constructor(){Object.assign(this,ctx,{state:'running',currentTime:0});}}};
- vm.runInNewContext(source,{window,navigator:{userAgent},URL,Blob,AbortController,URLSearchParams,location:{search:'',protocol},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
+ vm.runInNewContext(source,{window,navigator:{userAgent,userAgentData:{brands}},URL,Blob,AbortController,URLSearchParams,location:{search:'',protocol},performance:perf,console:{info(){},warn(){}},document,setTimeout:time.setTimeout,clearTimeout:time.clearTimeout,fetch:async()=>{
   fetches++;
   return fetchAudio ? fetchAudio() : new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'audio/ogg'}});
  }});
@@ -557,6 +557,67 @@ test('WSOLA compatibility override leaves native presentation unadjusted',()=>{
  Object.assign(h.audio,{currentTime:10,readyState:4,paused:false,playbackRate:.5});h.A.state.playing=true;
  h.A.audioNow();h.audio.currentTime=10.01;h.A.audioNow();
  assert.equal(h.A.renderMediaTime(),10.01);assert.equal(h.A.rawMediaTime(),10.01);
+});
+
+test('Chromium HTTPS Ogg limits buffering until the current first Marker settles', async () => {
+  const h = player({protocol: 'https:', userAgent: 'HeadlessChrome/158.0', brands: [{brand: 'Chromium'}]});
+  h.audio.canPlayType = () => 'probably';
+  h.A.bindLoadEvents();
+  let markerPending = true;
+  h.A.firstMarkerPending = () => markerPending;
+  let resolveOld, rejectCurrent;
+  h.A.firstMarkerReady = new Promise(resolve => { resolveOld = resolve; });
+  await h.A.prepareBuffer('song.ogg');
+  assert.equal(h.audio.preload, 'metadata');
+
+  h.A.firstMarkerReady = new Promise((_, reject) => { rejectCurrent = reject; });
+  await h.A.prepareBuffer('song.ogg');
+  resolveOld();
+  await turn();
+  assert.equal(h.audio.preload, 'metadata');
+  Object.assign(h.audio, {duration: 100, readyState: 1});
+  h.audio.emit('loadedmetadata');
+  markerPending = false;
+  h.A.updateLoadMeter();
+  assert.equal(h.A.els.btnPlay.disabled, true);
+  rejectCurrent(Error('Marker unavailable'));
+  await turn();
+  assert.equal(h.audio.preload, 'auto');
+
+  assert.equal(h.A.els.btnPlay.disabled, true);
+  Object.assign(h.audio, {readyState: 4, buffered: {length: 1, start: () => 0, end: () => 3}});
+  h.audio.emit('canplay');
+  assert.equal(h.A.els.btnPlay.disabled, false);
+
+  await h.A.prepareBuffer('warm.ogg');
+  assert.equal(h.audio.preload, 'auto');
+});
+
+test('HTTPS Ogg keeps native preloading outside the default Chromium path', async () => {
+  const brands = [{brand: 'Chromium'}];
+  for (const options of [{userAgent: 'Firefox/145.0'}, {brands, query: 'media=1'}, {brands, userAgent: 'iPhone'}]) {
+    const h = player({protocol: 'https:', ...options});
+    h.audio.canPlayType = () => 'probably';
+    h.A.firstMarkerPending = () => true;
+    h.A.firstMarkerReady = new Promise(() => {});
+    await h.A.prepareBuffer('song.ogg');
+    assert.equal(h.audio.preload, 'auto');
+  }
+});
+
+test('HTTPS Ogg uses a shorter head buffer only when the browser expects sustained playback', async () => {
+  const h = player({protocol: 'https:'});
+  h.audio.canPlayType = () => 'probably';
+  h.A.bindLoadEvents();
+  await h.A.prepareBuffer('song.ogg');
+  Object.assign(h.audio, {duration: 100, readyState: 4});
+  let end = 2;
+  h.audio.buffered = {length: 2, start: i => i ? 90 : 0, end: i => i ? 100 : end};
+  h.audio.emit('canplaythrough');
+  assert.equal(h.A.els.btnPlay.disabled, true);
+  end = 3;
+  h.time.run(64);
+  assert.equal(h.A.els.btnPlay.disabled, false);
 });
 
 test('HTTPS Ogg buffers past the first page and enables play before the meter fades', async () => {

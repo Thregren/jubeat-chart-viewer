@@ -1,7 +1,7 @@
 /* Choose the song version in the same sidebar area as the Marker picker. */
 (() => {
   'use strict';
-  const A = window.JubeatApp, {els, state} = A;
+  const A = window.JubeatApp, {el, els, state} = A;
   const toggle = document.getElementById('btnVersionLibrary');
   const list = document.getElementById('versionList');
   if (!toggle || !list) return;
@@ -32,32 +32,29 @@
     list.replaceChildren();
     els.listCount.textContent = `${options.length} 个版本`;
     if (!options.length) {
-      const empty = document.createElement('li'); empty.className = 'empty-list';
-      empty.textContent = '没有匹配的版本。'; list.append(empty); return;
+      list.append(el('li', 'empty-list', '没有匹配的版本。'));
+      return;
     }
     for (const option of options) {
-      const li = document.createElement('li'), button = document.createElement('button');
-      button.type = 'button'; button.className = 'marker-card version-card';
+      const li = el('li'), button = el('button', 'marker-card version-card');
+      button.type = 'button';
       button.title = option.textContent;
       button.dataset.version = option.value;
       const selected = option.value === els.versionFilter.value;
       button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected));
       const logo = logoPath(option.value);
       if (logo) {
-        const picture = document.createElement('span'); picture.className = 'marker-picture';
+        const picture = el('span', 'marker-picture');
         const image = document.createElement('img'); image.alt = ''; image.width = 56; image.height = 56;
         image.loading = 'lazy'; image.src = logo;
         picture.append(image); button.append(picture);
       } else button.classList.add('no-picture');
-      const title = document.createElement('span'); title.className = 'marker-name';
-      title.textContent = window.JubeatVersions.display[option.value] || option.textContent;
-      const caption = document.createElement('span'); caption.className = 'marker-caption';
+      const title = el('span', 'marker-name', window.JubeatVersions.display[option.value] || option.textContent);
       const detail = option.textContent.match(/（([^）]+)）$/);
-      caption.textContent = option.value ? (detail?.[1] || '') : '显示全部歌曲';
+      const caption = el('span', 'marker-caption', option.value ? (detail?.[1] || '') : '显示全部歌曲');
       if (!caption.textContent) button.classList.add('no-caption');
-      const count = document.createElement('span'); count.className = 'version-song-count';
       const total = option.value ? (songCounts.get(option.value) ?? 0) : countedSongs.length;
-      count.textContent = `${total.toLocaleString('zh-CN')} 首`;
+      const count = el('span', 'version-song-count', `${total.toLocaleString('zh-CN')} 首`);
       button.append(title, caption, count); li.append(button); list.append(li);
     }
   }

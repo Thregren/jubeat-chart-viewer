@@ -35,7 +35,10 @@ function treeScript(pidFile, {exitLeader = false} = {}) {
     process.on('SIGTERM',()=>{});
     const child=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],
       {stdio:['ignore',process.stdout,process.stderr,'ipc']});
-    child.once('message',pid=>{fs.writeFileSync(${JSON.stringify(pidFile)},JSON.stringify({leader:process.pid,child:pid}));
+    child.once('message',pid=>{
+      const ready=${JSON.stringify(pidFile)};
+      fs.writeFileSync(ready+'.tmp',JSON.stringify({leader:process.pid,child:pid}));
+      fs.renameSync(ready+'.tmp',ready);
       ${exitLeader ? 'process.exit(0);' : ''}});
     setInterval(()=>{},1000);`;
 }
@@ -77,7 +80,8 @@ test('explicit cancellation reaps the owned process tree and leaves unrelated pr
 test('a managed deadline terminates descendants that ignore SIGTERM', {
   skip: process.platform === 'win32', timeout: 10000,
 }, async () => {
-  await treeCase({timeoutMs: 600}, async (child, pids) => {
+  // The deadline includes starting two Node processes, even under a parallel test run.
+  await treeCase({timeoutMs: 3500}, async (child, pids) => {
     await until(() => !running(pids.leader) && !running(pids.child));
     await stopManaged(child);
   });

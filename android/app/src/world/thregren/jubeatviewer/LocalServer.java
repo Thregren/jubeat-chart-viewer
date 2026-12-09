@@ -71,7 +71,7 @@ public final class LocalServer {
      * 不放 img-src 的 data:（前端没有任何 data: 图片）；这条串被
      * tools/test_cache_headers.py 钉住，改一端就得改四方。
      */
-    private static final String CSP = "default-src 'self'; script-src 'self' 'sha256-E1a0tMybjKidAq08P/4fTMFybjTopSlJPcvNgZ9eV10='; style-src 'self'; "
+    private static final String CSP = "default-src 'self'; script-src 'self' 'sha256-2IilLRP0mEfyf+sdj6O73c4ZUV/GmxFQAkoQJKizDB8='; style-src 'self'; "
             + "img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; "
             + "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'";
 

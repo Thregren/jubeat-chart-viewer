@@ -107,24 +107,35 @@
     const audio = document.createElement('audio');
     audio.id = 'previewAudio'; audio.preload = 'none'; audio.loop = true;
     document.querySelector('.transport-top').append(button, audio);
-    let previewGeneration = 0, loading = false, automatic = false, currentSong = null;
+    const nav = window.navigator;
+    const canWaitForMarker = window.location?.protocol === 'https:' && !window.JubeatPreferences
+      && nav?.userAgentData?.brands?.some(({brand}) => brand === 'Chromium');
+    let previewGeneration = 0, loading = false, automatic = false, currentSong = null, previewTimer = null;
+
+    function previewStatus(label, busy = false, pressed = false) {
+      button.textContent = busy ? label + '…' : label;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-busy', String(busy));
+      button.setAttribute('aria-pressed', String(pressed));
+    }
     function stopPreview() {
+      clearTimeout(previewTimer);
+      previewTimer = null;
       previewGeneration++; loading = false; automatic = false; audio.pause();
       try { audio.currentTime = 0; } catch (_) { /* no source yet */ }
-      button.textContent = '试听'; button.setAttribute('aria-label', '试听'); button.setAttribute('aria-pressed', 'false');
-      button.setAttribute('aria-busy', 'false');
+      previewStatus('试听');
     }
-    async function playPreview(asAutomatic = false) {
+    async function playPreview(asAutomatic = false, pauseMain = true) {
       if (!audio.getAttribute('src')) return false;
-      A.pause();
+      if (pauseMain) A.pause();
       const generation = ++previewGeneration;
       loading = true; automatic = asAutomatic; audio.preload = 'auto';
-      button.textContent = '试听加载中…'; button.setAttribute('aria-label', '试听加载中'); button.setAttribute('aria-busy', 'true');
+      previewStatus('试听加载中', true);
       try {
         await audio.play();
         if (generation === previewGeneration) {
-          loading = false; button.setAttribute('aria-busy', 'false');
-          button.textContent = '停止试听'; button.setAttribute('aria-label', '停止试听'); button.setAttribute('aria-pressed', 'true');
+          loading = false;
+          previewStatus('停止试听', false, true);
           return true;
         }
       } catch (error) {
@@ -139,22 +150,44 @@
       if (loading || !audio.paused) { stopPreview(); return; }
       return playPreview();
     });
-    function playAutoPreview(song) {
-      if (!song?.assets?.preview || song !== currentSong || !A.els?.autoPreview?.checked
-          || window.__recActive || A.mode?.ownsFrame) return false;
-      void playPreview(true); return true;
+    function shouldAutoPreview(song) {
+      return song?.assets?.preview && song === currentSong && A.els?.autoPreview?.checked
+        && !window.__recActive && !A.mode?.ownsFrame;
     }
-    function cancelAutoPreview() { if (automatic) stopPreview(); }
+    function playAutoPreview(song, afterSelection = false) {
+      if (!shouldAutoPreview(song)) return false;
+      if (afterSelection && canWaitForMarker && nav.userActivation?.isActive
+          && !song.resourceOnly && song.charts?.length && song.assets.audio
+          && A.firstMarkerPending?.() && A.firstMarkerReady) {
+        // Let the cold Marker load before starting the extra audio request.
+        // Bound the wait in case the Marker is slow or fails.
+        A.pause();
+        const start = () => {
+          if (previewTimer !== timer) return;
+          clearTimeout(timer);
+          previewTimer = null;
+          if (shouldAutoPreview(song)) void playPreview(true, false);
+        };
+        const timer = setTimeout(start, 4800);
+        previewTimer = timer;
+        A.firstMarkerReady.then(start, start);
+      } else {
+        void playPreview(true);
+      }
+      return true;
+    }
+    function cancelAutoPreview() { if (automatic || previewTimer !== null) stopPreview(); }
     function show(song, autoPreview = true) {
-      stopPreview(); audio.removeAttribute('src'); audio.load();
+      stopPreview();
       currentSong = song; audio.preload = 'none';
       const preview = song.assets?.preview;
       button.hidden = !preview;
       if (preview) audio.src = A.mediaUrl(preview);
-      if (autoPreview) playAutoPreview(song);
+      else { audio.removeAttribute('src'); audio.load(); }
+      if (autoPreview) playAutoPreview(song, true);
     }
     audio.addEventListener('error', () => {
-      const active = loading || automatic || button.getAttribute('aria-pressed') === 'true';
+      const active = loading || button.getAttribute('aria-pressed') === 'true';
       stopPreview();
       if (active) A.toast('试听片段加载失败，请重试', true);
     });

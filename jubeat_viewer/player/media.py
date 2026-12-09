@@ -224,18 +224,26 @@ def parse_range(header: str, size: int) -> tuple[int, int] | None:
 COPY_CHUNK = 256 * 1024
 
 
-def accepts_gzip(value: str) -> bool:
+_TEXT_BR_RE = re.compile(r"(?:static/[^/]+\.[a-f0-9]{20}\.(?:js|css|json)|data/versions/[^/]+\.[a-f0-9]{20}\.json)")
+
+
+def text_brotli_asset(rel: str) -> bool:
+    """Recognize the original URL of a negotiated, content-hashed text asset."""
+    return _TEXT_BR_RE.fullmatch(rel) is not None
+
+
+def accepts_encoding(value: str, coding: str = "gzip") -> bool:
     wildcard = False
     for encoding in value.lower().split(","):
         name, _, parameter = encoding.partition(";")
         name = name.strip()
-        if name not in ("gzip", "*"):
+        if name not in (coding, "*"):
             continue
         try:
             enabled = not parameter or (parameter.strip().startswith("q=") and 0 < float(parameter.strip()[2:]) <= 1)
         except ValueError:
             enabled = False
-        if name == "gzip":
+        if name == coding:
             return enabled
         wildcard = enabled
     return wildcard
@@ -263,22 +271,25 @@ def prepare_file_response(handler, source, ctype: str, extra: dict | None = None
         headers = {"ETag": tag, **(extra or {})}
         mime = ctype.partition(";")[0]
         compress = mime.startswith("text/") or mime in {"application/json", "application/javascript", "image/svg+xml"}
+        precompressed = "Content-Encoding" in headers
         length = size
         if compress:
             headers["Vary"] = "Accept-Encoding"
         if not_modified(handler, headers):
             source.close()
             return None, 0
-        headers.update({"Content-Type": ctype, "Accept-Ranges": "bytes"})
+        headers.update({"Content-Type": ctype, "Accept-Ranges": "none" if precompressed else "bytes"})
         if byte_range is not None:
             start, end = byte_range
             length = end - start + 1
             source.seek(start)
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-        elif compress and not range_header and 1024 <= size <= 2 * 1024 * 1024 and accepts_gzip(
+        elif compress and not precompressed and not range_header and 1024 <= size <= 2 * 1024 * 1024 and accepts_encoding(
                 handler.headers.get("Accept-Encoding", "")):
             body = source.read(size)
-            encoded = gzip.compress(body, compresslevel=1, mtime=0)
+            # Content-hashed indexes trade a small amount of CPU for fewer startup bytes.
+            hashed_json = mime == "application/json" and re.search(r"\.[a-f0-9]{20}\.json$", str(source.name))
+            encoded = gzip.compress(body, compresslevel=5 if hashed_json else 1, mtime=0)
             if len(body) == size and len(encoded) < size:
                 source.close()
                 source = io.BytesIO(encoded)

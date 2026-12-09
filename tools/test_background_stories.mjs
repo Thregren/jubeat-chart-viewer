@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
@@ -5,9 +6,18 @@ import { createRequire } from "node:module";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
-const dataPath = require.resolve("../jubeat_viewer/player/static/background-stories-data.js");
 const storiesPath = require.resolve("../jubeat_viewer/player/static/background-stories.js");
-const builtInCatalog = require(dataPath);
+const staticDir = new URL("../jubeat_viewer/player/static/", import.meta.url);
+const storyIndex = storyFiles();
+const builtInCatalog = JSON.parse(readFileSync(new URL("./background-stories-metadata.json", import.meta.url)));
+builtInCatalog.records = Object.fromEntries(Object.entries(storyIndex).map(([id, digest]) => {
+  assert.match(digest, /^[a-f0-9]{20}$/);
+  const bytes = readFileSync(new URL(`background-story-${digest}.json`, staticDir));
+  assert.equal(createHash("sha256").update(bytes).digest("hex").slice(0, 20), digest, id);
+  const record = JSON.parse(bytes);
+  assert.equal(record.id, id);
+  return [id, record];
+}));
 const serialTest = (name, fn) => test(name, {concurrency: false}, fn);
 
 function freshStories() {
@@ -324,8 +334,11 @@ function storyFiles() {
 }
 
 test("the first-paint story index covers the complete built-in catalog", () => {
-  assert.deepEqual(Object.keys(storyFiles()).sort(),
-    Object.keys(builtInCatalog.records).sort());
+  const records = Object.values(builtInCatalog.records);
+  assert.equal(records.length, builtInCatalog.recordCount);
+  assert.equal(records.reduce((count, record) => count + record.documents.length, 0),
+    builtInCatalog.mappedDocumentCount);
+  assert.equal(builtInCatalog.unresolvedDocuments.length, builtInCatalog.unresolvedCount);
 });
 
 serialTest("shows story loading immediately and supports retry after failure", async t => {
@@ -373,14 +386,6 @@ serialTest("shows story loading immediately and supports retry after failure", a
   await open();
   assert.ok(dialog.querySelector(".story-document"));
   assert.deepEqual(requests, Array(2).fill(`static/background-story-${storyFiles()[song.id]}.json`));
-});
-
-test("each indexed story has a complete standalone payload", () => {
-  const files = storyFiles();
-  for (const [id, record] of Object.entries(builtInCatalog.records)) {
-    const file = new URL(`../jubeat_viewer/player/static/background-story-${files[id]}.json`, import.meta.url);
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), record);
-  }
 });
 
 serialTest("reopening a pending story shares its fetch and the oldest unused story is evicted", async t => {

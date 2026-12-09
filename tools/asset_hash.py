@@ -24,7 +24,7 @@ import re
 from pathlib import PurePosixPath
 
 # 哈希是「倒数第二个」路径段的一部分：name.<20 位十六进制>.ext
-HASHED_RE = re.compile(r"\.[a-f0-9]{20}(?=\.[^.]+$)")
+HASHED_RE = re.compile(r"\.[a-f0-9]{20}(?=\.(?:(?:bin|js|css|json)\.br|[^.]+)$)")
 # 前端别名：吃 `.<hash>` 与原扩展名（static/sfx.js.<hash>.js → static/sfx.js）
 _FRONTEND_ALIAS_RE = re.compile(r"\.[a-f0-9]{20}\.[^.]+$")
 # 版本索引别名：只吃 `.<hash>`（data/versions/x.<hash>.json → data/versions/x.json）
@@ -42,16 +42,22 @@ def sha256_file(path) -> str:
 
 def marker_atlas_files(atlas):
     yield atlas['file']
-    if 'playbackSheet' in atlas:
-        yield atlas['playbackSheet']['file']
-        if 'blocks' in atlas['playbackSheet']:
-            yield atlas['playbackSheet']['blocks']
+    if sheet := atlas.get('playbackSheet'):
+        yield sheet['file']
+        if blocks := sheet.get('blocks'):
+            yield blocks
+            if sheet.get('brotli'):
+                yield blocks + '.br'
 
 
 def is_hashed(rel) -> bool:
     """这个站点内相对路径是不是内容哈希产物（含 `_hashed` 目录）。"""
     text = str(rel)
     return "_hashed" in PurePosixPath(text).parts or bool(HASHED_RE.search(text))
+
+
+def frontend_paths(html: str) -> set[str]:
+    return set(re.findall(r'(?:src|href)="(static/[^"?]+)', html))
 
 
 def canonical_frontend(rel) -> str:

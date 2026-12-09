@@ -27,6 +27,7 @@
   const FORCE_MEDIA = QUERY.get("media") === "1";
   const NATIVE_FALLBACK = !!A.mediaCompatibility?.nativeFallback;
   const nav = globalThis.navigator;
+  const chromium = nav?.userAgentData?.brands?.some(({brand}) => brand === 'Chromium');
   const ios = /iPhone|iPad|iPod/.test(nav?.userAgent || "")
     || (nav?.platform === "MacIntel" && nav.maxTouchPoints > 1);
   // ?outms=NN（毫秒）手动标定输出延迟，只在 IIFE 顶层解析一次；?outms=0 关闭补偿。
@@ -280,7 +281,12 @@
     clearElementSource();
     transport.cancel();
   }
-  function releaseDecodedAudio() { stopBufferSource();backend.buf=null;backend.mode='element';A.metrics=A.metrics||{};A.metrics.audioPCMBytes=0; }
+  function releaseDecodedAudio() {
+    stopBufferSource();
+    backend.buf = null;
+    backend.mode = "element";
+    (A.metrics ??= {}).audioPCMBytes = 0;
+  }
   window.addEventListener("pagehide", (event) => {
     if (event.persisted) rememberBackgroundAudio();
     else cancelAudioLoad();
@@ -365,7 +371,7 @@
     el.addEventListener("loadedmetadata", () => {
       if (backend.mode === 'element' && el.dataset.src === backend.url) {
         elementSourcePending = false;
-        if (el.preload === "metadata") audioLoad.pending = false;
+        if (el.preload === "metadata" && streamStartup?.url !== backend.url) audioLoad.pending = false;
         preservePitch();
         el.playbackRate = selectedRate();
         backend.rate = el.playbackRate;
@@ -589,10 +595,17 @@
     const gate = streamStartup;
     if (!gate) return false;
     const el = els.audio;
-    if (el.dataset.src === gate.url && backend.url === gate.url &&
-        el.paused && !el.error && el.readyState >= 2) {
+    if (backend.url !== gate.url || !el.paused || el.error) {
+      clearStartupBuffer();
+      return false;
+    }
+    if (el.readyState < 2) return false;
+    if (el.dataset.src === gate.url) {
       const pos = el.currentTime;
-      const target = Math.min(pos + 8, el.duration - 0.05);
+      // With HAVE_ENOUGH_DATA, the browser expects sustained playback.
+      // Still require a contiguous head buffer, independently of the range at EOF.
+      const headroom = el.readyState >= 4 ? 3 : 8;
+      const target = Math.min(pos + headroom, el.duration - 0.05);
       const ranges = el.buffered;
       let ready = false;
       for (let i = 0; i < ranges.length; i++) {
@@ -612,15 +625,13 @@
         }
         return true;
       }
-    } else if (backend.url === gate.url && el.paused && !el.error && el.readyState < 2) {
-      return false;
     }
     clearStartupBuffer();
     return false;
   }
 
   /** 变速、解码失败或 ?media=1 时启动 <audio>；已下载的音频通过 Blob 复用。 */
-  function loadElementSource(url, stream = false) {
+  function loadElementSource(url, stream = false, markerReady = null) {
     if (backend.url !== url) return;
     clearStartupBuffer();
     resetFetchProgress();
@@ -628,7 +639,7 @@
     audioLoad.pendingLabel = "音频加载";
     audioLoad.pending = true;
     updateLoadMeter();
-    els.audio.preload = stream || backend.objectUrl ? "auto" : "metadata";
+    els.audio.preload = !markerReady && (stream || backend.objectUrl) ? "auto" : "metadata";
     preservePitch();
     els.audio.playbackRate = selectedRate();
     backend.rate = els.audio.playbackRate;
@@ -636,7 +647,16 @@
     els.audio.dataset.src = url;
     els.audio.currentTime = 0;
     els.audio.load();
-    if (stream) { streamStartup = {url}; streamedSong = {url}; }
+    if (!stream) return;
+    streamStartup = {url};
+    const song = {url};
+    streamedSong = song;
+    if (markerReady) {
+      const resumePreload = () => {
+        if (streamedSong === song && els.audio.dataset.src === url) els.audio.preload = "auto";
+      };
+      void markerReady.then(resumePreload, resumePreload);
+    }
   }
 
   /** 音源是不是已经到齐、可以立刻出声了 */
@@ -709,12 +729,9 @@
     const request = audioRequests.start(90000);
     const started = performance.now();
     const current = () => audioRequests.current(request) && backend.url === url;
-    stopBufferSource();
+    releaseDecodedAudio();
     transport.releaseObject();
-    backend.buf = null;
-    A.metrics=A.metrics || {};A.metrics.audioPCMBytes=0;
     backend.url = url;
-    backend.mode = "element";
     pendingRateSeek = null;
     resetFetchProgress();
     // audioHeader cannot bound M4A PCM size. Stream it directly instead of
@@ -737,7 +754,11 @@
       // can use native audio immediately instead of queueing another full file.
       if (stream && !FORCE_MEDIA && options.decode !== false &&
           (ios || (m4a && state.song?.audioInfo?.sampleRate === 44100))) seekStream = {url, m4a};
-      loadElementSource(url, stream);
+      // Chromium can read Ogg metadata in parallel, then buffer once the first Marker
+      // is ready. Play still waits for both the Marker and a contiguous audio buffer.
+      const markerReady = streamOgg && chromium && !ios && !FORCE_MEDIA && options.decode !== false &&
+        !A.mode?.preferNativeAudio && A.firstMarkerPending?.() ? A.firstMarkerReady : null;
+      loadElementSource(url, stream, markerReady);
       audioRequests.finish(request);
       return false;
     }
@@ -804,8 +825,7 @@
       // when committing the decoded backend, otherwise let it be collected.
       A.metrics.audioPCMBytes = buf.length * buf.numberOfChannels * 4;
       backend.buf = buf;
-      backend.mode = selectedRate() === 1 ? "webaudio" : "element";
-      if (backend.mode === "element") loadElementSource(url);
+      backend.mode = "webaudio";
       console.info(`[audio] 解码完成 ${buf.duration.toFixed(1)}s，使用 ${backend.mode} 播放`);
       if (state._parsed) {
         refreshChartDuration();
@@ -1389,8 +1409,6 @@
     prepareBuffer,
     cancelAudioLoad,
     releaseDecodedAudio,
-    loadElementSource,
-    startBufferAt,
     applyPlaybackRate,
     effectivePlaybackRate,
     keepAudioAlive,

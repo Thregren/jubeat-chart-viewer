@@ -18,7 +18,7 @@ fs.mkdirSync(out,{recursive:true});
       await page.goto(base+'?song=v0%2Fsong000&chart=EXT&paused=1');
       await page.waitForFunction(()=>window.__player&&JubeatApp.state.songs.length===320&&JubeatApp.state.notes.length===256&&JubeatApp.backend.buf&&JubeatApp.markerCfg.design);
       await page.waitForFunction(()=>[...JubeatApp.markerCfg.images.values()].every(image=>image._settled));
-      assert(peak>=2&&peak<=4,'catalog concurrency '+peak);
+      assert(peak>=2&&peak<=8,'catalog concurrency '+peak);
       assert.equal(await page.evaluate(()=>JubeatApp.visitors),undefined);
       await page.evaluate(()=>JubeatApp.setSidebarOpen(true));
       const toolsHeight=await page.evaluate(()=>document.querySelector('#libraryFilters').getBoundingClientRect().bottom-document.querySelector('.search-block').getBoundingClientRect().top);

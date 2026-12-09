@@ -96,44 +96,46 @@
     if(!frame.notes.length)return;
     const bands=[[],[],[],[]],noteSize=Math.max(1.5,Math.min(5,lane-.5));
     for(const n of frame.notes)bands[Math.floor(n.index/4)].push(n);
-    layerCtx.save();layerCtx.globalAlpha=.5;
-    for(let band=0;band<4;band++) {
-      layerCtx.fillStyle=colors[band];layerCtx.beginPath();
-      for(const n of bands[band])if(n.hold) {
-        const left=Math.max(0,cssX(n.x)),right=Math.min(w,cssX(n.endX));
-        if(right>left)layerCtx.rect(left,top+(n.index+.5)*lane-noteSize/3,right-left,Math.max(1,noteSize*2/3));
-      }
-      layerCtx.fill();
-    }
-    layerCtx.restore();
-    for(let band=0;band<4;band++) {
-      layerCtx.strokeStyle=colors[band];layerCtx.beginPath();
-      for(const n of bands[band])if(n.hold&&n.endX>=0&&cssX(n.endX)<=w)layerCtx.rect(cssX(n.endX)-2,top+(n.index+.5)*lane-noteSize/2,4,noteSize);
-      layerCtx.stroke();
-    }
-    for(let band=0;band<4;band++) {
-      layerCtx.fillStyle=colors[band];layerCtx.beginPath();
-      for(const n of bands[band])if(n.x>=0&&cssX(n.x)<=w)layerCtx.rect(cssX(n.x)-2.5,top+(n.index+.5)*lane-noteSize/2,5,noteSize);
-      layerCtx.fill();
-    }
-    if(flattened) {
-      const mergedNote=Math.max(3,Math.min(8,mergedHeight-7));
-      const mergedY=Math.round((mergedTop+(mergedHeight-mergedNote)/2)*dpr)/dpr;
-      layerCtx.save();layerCtx.globalAlpha=.52;
-      for(let band=0;band<4;band++) {
-        layerCtx.fillStyle=colors[band];layerCtx.beginPath();
-        for(const n of bands[band])if(n.hold) {
-          const left=Math.max(0,cssX(n.x)),right=Math.min(w,cssX(n.endX));
-          if(right>left)layerCtx.rect(left,mergedY+mergedNote/3,right-left,Math.max(1,mergedNote/3));
+    function drawNoteBands(originY, spacing, size, merged = false) {
+      const centerY = index => originY + (index + .5) * spacing;
+      const holdOffset = merged ? size / 3 : -size / 3;
+      const holdHeight = Math.max(1, merged ? size / 3 : size * 2 / 3);
+      const headOffset = merged ? 0 : -size / 2;
+      const headWidth = merged ? 4 : 5;
+      layerCtx.save();
+      layerCtx.globalAlpha = merged ? .52 : .5;
+      for (const [band, notes] of bands.entries()) {
+        layerCtx.fillStyle = colors[band];
+        layerCtx.beginPath();
+        for (const n of notes) if (n.hold) {
+          const left = Math.max(0, cssX(n.x)), right = Math.min(w, cssX(n.endX));
+          if (right > left) layerCtx.rect(left, centerY(n.index) + holdOffset, right - left, holdHeight);
         }
         layerCtx.fill();
       }
       layerCtx.restore();
-      for(let band=0;band<4;band++) {
-        layerCtx.fillStyle=colors[band];layerCtx.beginPath();
-        for(const n of bands[band])if(n.x>=0&&cssX(n.x)<=w)layerCtx.rect(cssX(n.x)-2,mergedY,4,mergedNote);
+      if (!merged) for (const [band, notes] of bands.entries()) {
+        layerCtx.strokeStyle = colors[band];
+        layerCtx.beginPath();
+        for (const n of notes) if (n.hold && n.endX >= 0 && cssX(n.endX) <= w) {
+          layerCtx.rect(cssX(n.endX) - 2, centerY(n.index) + headOffset, 4, size);
+        }
+        layerCtx.stroke();
+      }
+      for (const [band, notes] of bands.entries()) {
+        layerCtx.fillStyle = colors[band];
+        layerCtx.beginPath();
+        for (const n of notes) if (n.x >= 0 && cssX(n.x) <= w) {
+          layerCtx.rect(cssX(n.x) - headWidth / 2, centerY(n.index) + headOffset, headWidth, size);
+        }
         layerCtx.fill();
       }
+    }
+    drawNoteBands(top, lane, noteSize);
+    if (flattened) {
+      const size = Math.max(3, Math.min(8, mergedHeight - 7));
+      const y = Math.round((mergedTop + (mergedHeight - size) / 2) * dpr) / dpr;
+      drawNoteBands(y, 0, size, true);
     }
   }
   const playheadFraction=.2;

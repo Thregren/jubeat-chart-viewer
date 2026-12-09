@@ -7,18 +7,14 @@ Run against a stopped local builder or a deployment staging copy, never live fil
 """
 import argparse
 import json
-import re
 import time
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "jubeat_viewer/player"))
-from asset_hash import marker_atlas_files, is_hashed
+from asset_hash import frontend_paths, is_hashed, marker_atlas_files
 from media import write_atomic
 
 HISTORY = '.asset-history.json'
-
-def hashed(rel):
-    return is_hashed(rel)
 
 def read_history(root):
     try:
@@ -33,10 +29,10 @@ def record_snapshot(root, paths, now=None):
     snapshots = read_history(root)
     if not snapshots:
         snapshots.append({'at': now, 'paths': sorted(p.relative_to(root).as_posix()
-            for p in root.rglob('*') if p.is_file() and hashed(p.relative_to(root).as_posix()))})
+            for p in root.rglob('*') if p.is_file() and is_hashed(p.relative_to(root).as_posix()))})
     html = (root / 'index.html').read_text()
-    paths = set(paths) | set(re.findall(r'(?:src|href)="(static/[^"?]+)', html))
-    paths = sorted(p for p in paths if hashed(p))
+    paths = set(paths) | frontend_paths(html)
+    paths = sorted(p for p in paths if is_hashed(p))
     if snapshots[-1]['paths'] != paths:
         snapshots.append({'at': now, 'paths': paths})
     # Keep recent generations as well as the last three, even across rapid rebuilds.
@@ -64,11 +60,14 @@ def candidates(root, now=None):
     if marker_path.is_file():
         for design in json.loads(marker_path.read_text()).get('designs',[]):
             keep.update('markers/'+f for a in design.get('atlases',{}).values() for f in marker_atlas_files(a))
-    keep.update(re.findall(r'(?:src|href)="(static/[^"?]+)', (root / 'index.html').read_text()))
-    return sorted(p for p in root.rglob('*') if p.is_file() and not p.is_symlink()
-                  and hashed(p.relative_to(root).as_posix())
-                  and p.relative_to(root).as_posix() not in keep
-                  and p.stat().st_mtime < now - 7*86400)
+    keep.update(frontend_paths((root / 'index.html').read_text()))
+    expired = []
+    for path in root.rglob('*'):
+        relative = path.relative_to(root).as_posix()
+        if is_hashed(relative) and relative not in keep and relative.removesuffix('.br') not in keep:
+            if not path.is_symlink() and path.is_file() and path.stat().st_mtime < now - 7*86400:
+                expired.append(path)
+    return sorted(expired)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)

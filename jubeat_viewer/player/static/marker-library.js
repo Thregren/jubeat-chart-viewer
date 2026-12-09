@@ -1,7 +1,7 @@
 /* Alternate the sidebar's list area between songs and visual marker choices. */
 (() => {
   'use strict';
-  const A = window.JubeatApp, {els, markerCfg} = A;
+  const A = window.JubeatApp, {el, els, markerCfg} = A;
   const toggle = document.getElementById('btnMarkerLibrary');
   const list = document.getElementById('markerList');
   if (!toggle || !list) return;
@@ -44,10 +44,10 @@
     }
     els.listCount.textContent = markerCfg.loaded ? `${found.length} 款` : '加载中…';
     if (!markerCfg.loaded || !found.length) {
-      const li = document.createElement('li'); li.className = 'empty-list';
-      li.textContent = markerCfg.loadError ? 'Marker 清单加载失败，请重试。' : markerCfg.loaded ? '没有匹配的 Marker。' : 'Marker 清单加载中…';
+      const message = markerCfg.loadError ? 'Marker 清单加载失败，请重试。' : markerCfg.loaded ? '没有匹配的 Marker。' : 'Marker 清单加载中…';
+      const li = el('li', 'empty-list', message);
       if (markerCfg.loadError) {
-        const retry = document.createElement('button'); retry.className = 'ghost-btn'; retry.textContent = '重试';
+        const retry = el('button', 'ghost-btn', '重试');
         retry.type = 'button'; retry.addEventListener('click', () => A.loadMarkers()); li.append(retry);
         els.listCount.textContent = '加载失败';
       }
@@ -69,13 +69,13 @@
     sync();
   }
   function createCard(d) {
-    const li = document.createElement('li'), button = document.createElement('button');
-    button.type = 'button'; button.className = 'marker-card'; button.dataset.markerId = d.id;
-    const picture = document.createElement('span'); picture.className = 'marker-picture';
-    const title = document.createElement('span'); title.className = 'marker-name'; title.textContent = d.id ? name(d) : d.name;
-    const caption = document.createElement('span'); caption.className = 'marker-caption'; caption.textContent = d.name_zh || (d.id ? d.name_ja || '' : '关闭按键动画');
-    const release = document.createElement('span'); release.className = 'marker-release';
-    release.textContent = d.release ? d.release.replace(/[（(](\d{4}-\d{2}-\d{2})[）)]/g, ' · $1') : '版本及推出时间暂无资料';
+    const li = el('li'), button = el('button', 'marker-card');
+    button.type = 'button'; button.dataset.markerId = d.id;
+    const picture = el('span', 'marker-picture');
+    const title = el('span', 'marker-name', d.id ? name(d) : d.name);
+    const caption = el('span', 'marker-caption', d.name_zh || (d.id ? d.name_ja || '' : '关闭按键动画'));
+    const release = el('span', 'marker-release',
+      d.release ? d.release.replace(/[（(](\d{4}-\d{2}-\d{2})[）)]/g, ' · $1') : '版本及推出时间暂无资料');
     button.title = [title.textContent, caption.textContent, d.release].filter(Boolean).join(' · ');
     let loader;
     const sources = d.id ? A.markerPreviewSources(d) : [];

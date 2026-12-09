@@ -560,7 +560,6 @@
     if (!song || !Array.isArray(song.charts)) return;
     if (!preserveExcView) A.excView?.close(false);
     state.song = song;
-    setCoverHold(false);
     // 首次有效选曲即进入播放器，资源缺失与加载错误仍交给原界面展示。
     document.querySelector('.stage')?.classList.remove('is-welcome');
     els.btnShare.disabled = false;
@@ -609,6 +608,7 @@
     });
 
     if (!pick) {
+      setCoverHold(false);
       window.JubeatBackgroundStories?.select(song);
       chartRequests.cancel();
       stopForLoad();
@@ -785,12 +785,10 @@
   /** 切歌/切难度：先停播、进度归零、清掉上一首的状态，再去加载新谱面 */
   function stopForLoad(keepAudio = false, repaint = true) {
     A.memo?.setChart();
-    A.stopBufferSource();
-    if (!keepAudio) {
+    if (keepAudio) A.stopBufferSource();
+    else {
+      A.releaseDecodedAudio();
       A.cancelAudioLoad();
-      A.backend.buf = null;
-      if(A.metrics)A.metrics.audioPCMBytes=0;
-      A.backend.mode = "element";
       A.backend.url = "";
     }
     A.backend.anchorPos = 0;

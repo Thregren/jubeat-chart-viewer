@@ -1,5 +1,5 @@
 """Immutable parts, portable version ZIP compatibility and exact atlas pixels."""
-import io,json,sys,tempfile,unittest,wave
+import io,json,shutil,subprocess,sys,tempfile,unittest,wave
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'jubeat_viewer/player'))
@@ -10,6 +10,39 @@ from package_site import portable_files
 from markers import _normalize
 
 class WebAssets(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Brotli needs the build-time Node runtime')
+    def test_negotiated_text_sidecars_are_lossless_and_follow_original_assets(self):
+        from site_gc import candidates
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            static = root / 'static'
+            versions = root / 'data/versions'
+            static.mkdir()
+            versions.mkdir(parents=True)
+            part = versions / 'v.json'
+            part.write_bytes(W.encode(dict(songs=[], padding='曲库索引' * 500)))
+            (root/'data/library.json').write_bytes(W.encode(dict(songs=[], versionIndexes=['data/versions/v.json'])))
+            aliases = W.publish_catalog(root)
+            (static/'app.js').write_bytes(b'/* viewer startup */' * 200)
+            (root/'index.html').write_text('<head>\n</head>\n<template><script src="static/app.js?v=1"></script></template>')
+            W.hash_frontend(root)
+            script = next(static.glob('app.js.*.js'))
+            current = [root/aliases[0], script]
+            decode = "process.stdout.write(require('node:zlib').brotliDecompressSync(require('node:fs').readFileSync(0)))"
+            for source in current:
+                encoded = source.with_name(source.name + '.br')
+                self.assertEqual(subprocess.check_output(['node', '-e', decode], input=encoded.read_bytes()), source.read_bytes())
+            (root/'data/markers.json').write_text('{"designs":[]}')
+            W.record_web_assets(root)
+            future = max(source.stat().st_mtime for source in current) + 8 * 86400
+            removed = candidates(root, now=future)
+            portable, _ = portable_files(root)
+            for source in current:
+                encoded = source.with_name(source.name + '.br')
+                self.assertNotIn(encoded, removed)
+                self.assertNotIn(encoded.relative_to(root).as_posix(), portable)
+
     def test_content_cache_survives_hardlinks_but_detects_restored_timestamp_edits(self):
         import os
         from site_transaction import _link_tree
@@ -139,10 +172,15 @@ class WebAssets(unittest.TestCase):
             dest.write_bytes(helper.read_bytes())
             atlases = {k: {'file': k+'.webp', 'blocks': k+'.bin'} for k in ('MA', 'H4')}
             (root/'data/markers.json').write_bytes(W.encode({'designs': [{'id':'tm0004', 'h':{'4':16}, 'atlases':atlases}]}))
+            index = 'data/versions/first.' + 'a' * 20 + '.json'
+            (root/index).parent.mkdir()
+            (root/index).write_bytes(W.encode(dict(songs=[], padding='x'*33000)))
+            (root/'data/library.json').write_bytes(W.encode(dict(songs=[], versionIndexes=[index])))
             (root/'index.html').write_text('<head>\n</head>')
             W.hash_frontend(root)
             first = (root/'index.html').read_text()
             self.assertIn('<script data-marker-start>'+helper.read_text().strip()+'</script>', first)
+            self.assertLess(first.index('data-marker-start'), first.index('data-version-preload'))
             W.hash_frontend(root)
             self.assertEqual((root/'index.html').read_text(), first)
             dest.write_text('window.customMarker = true;')
@@ -160,12 +198,30 @@ class WebAssets(unittest.TestCase):
             tag = '<script src="static/{name}.js?v=1"></script>'
             tags = tag.format(name='first') + '\n' + tag.format(name='second')
             html = start + tags + end
-            self.assertEqual(W.bundle_player_controls(root, html, '1'),
+            self.assertEqual(W.bundle_frontend(root, html, '1'),
                              '<script src="static/player-controls.js?v=1"></script>')
             self.assertEqual((root/'static/player-controls.js').read_text(), '(() => first())();\n(() => second())()')
+            optional = '<template id="optional"><script src="static/optional.js?v=1"></script></template>'
+            self.assertEqual(W.bundle_frontend(root, start + optional + tags + end, '1'),
+                             optional + '\n  <script src="static/player-controls.js?v=1"></script>')
+            bootstrap = '<!-- player-bootstrap -->' + optional + tags + '<!-- /player-bootstrap -->'
+            self.assertEqual(W.bundle_frontend(root, bootstrap + start + tags + end, '1'),
+                             optional + '\n  <script src="static/player-bootstrap.js?v=1"></script>'
+                             '<script src="static/player-controls.js?v=1"></script>')
+            for name, css in (('first', '.x {opacity: 0}'), ('second', '.x {opacity: 1}')):
+                (root/f'static/{name}.css').write_text(css)
+            styles = ('<!-- player-styles -->'
+                      '<link rel="stylesheet" href="static/first.css?v=1">'
+                      '<link rel="stylesheet" href="static/second.css?v=1" />'
+                      '<!-- /player-styles -->')
+            self.assertEqual(W.bundle_frontend(root, styles, '1'),
+                             '<link rel="stylesheet" href="static/player-styles.css?v=1">')
+            self.assertEqual((root/'static/player-styles.css').read_text(), '.x {opacity: 0}\n.x {opacity: 1}')
+            (root/'static/second.css').write_text('@import "more.css";')
+            self.assertEqual(W.bundle_frontend(root, styles, '1'), styles)
             for custom in (tags.replace('<script ', '<script defer ', 1), tags + '<template></template>'):
                 html = start + custom + end
-                self.assertEqual(W.bundle_player_controls(root, html, '1'), html)
+                self.assertEqual(W.bundle_frontend(root, html, '1'), html)
 
     def test_story_availability_matches_the_generation_and_survives_portable_export(self):
         from split_background_stories import INDEX, INDEX_PREFIX, COMPLETE
@@ -192,7 +248,7 @@ class WebAssets(unittest.TestCase):
                 self.assertIn(f'href="static/background-story-keys.json?v={W.app_version()}"'.encode(), replacements['index.html'])
 
     def test_marker_block_round_trip(self):
-        import gzip
+        import shutil
         import subprocess
         import struct
         from marker_blocks import pack_sheet
@@ -222,13 +278,18 @@ class WebAssets(unittest.TestCase):
         images.append(image)
         for image in images:
             width, height = image.size
-            packed = gzip.decompress(pack_sheet(image))
+            packed = pack_sheet(image)
             if image is images[-1]:
                 # First data row is padding. Skip its four blocks and the left padding block.
                 self.assertEqual(packed[33:36], bytes([0x37, 0x37, 0x48]))
             result = subprocess.run(['node', '-e', program, str(runtime), str(width), str(height)],
                                     input=packed, capture_output=True, check=True)
             self.assertEqual(result.stdout, image.tobytes())
+
+        if node := shutil.which('node'):
+            compressed = W.brotli_bytes(node, packed)
+            unpack = "process.stdout.write(require('node:zlib').brotliDecompressSync(require('node:fs').readFileSync(0)))"
+            self.assertEqual(subprocess.check_output([node, '-e', unpack], input=compressed), packed)
 
         # In cached JBP1 sheets, palettes of size 4/8 still hold literal entries.
         header = struct.pack('<4s6I', b'JBP1', 2, 2, 4, 8, 4, 6)

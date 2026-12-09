@@ -171,10 +171,17 @@ def run_suite(base: str, c: Checker, *, label: str, expect_gzip: bool,
             ext = os.path.splitext(cover_rel)[1].lower() or ".png"
             status, _, body = fetch(f"{base}/media/cover/{stem_q}{ext}")
             c.check("开发服务器按曲目取封面", status == 200 and len(body) > 1000, f"{status} {len(body)}B")
-            status, _, body = fetch(f"{base}/media/thumb/{stem_q}.jpg")
-            c.check("开发服务器现场生成缩略图",
-                    status == 200 and body[:2] == b"\xff\xd8" and len(body) < 100_000,
-                    f"{status} {len(body)}B")
+            status, headers, body = fetch(f"{base}/media/thumb/{stem_q}.jpg")
+            if thumb_rel := assets.get("thumb"):
+                declared_status, declared_headers, declared_body = fetch(f"{base}/{url_of(thumb_rel)}")
+                c.check("开发服务器复用目录缩略图",
+                        status == declared_status == 200 and bool(body) and body == declared_body
+                        and headers.get("Content-Type") == declared_headers.get("Content-Type"),
+                        f"{status} {len(body)}B")
+            else:
+                c.check("开发服务器现场生成缩略图",
+                        status == 200 and body[:2] == b"\xff\xd8" and len(body) < 100_000,
+                        f"{status} {len(body)}B")
 
     status, _, _ = fetch(base + "/media/audio/../music/../nope.ogg")
     c.check("非法路径 404/400", status in (400, 404), str(status))

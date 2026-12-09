@@ -50,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         "X-Frame-Options": "SAMEORIGIN",
         "Cross-Origin-Opener-Policy": "same-origin",
         "Content-Security-Policy": (
-            "default-src 'self'; script-src 'self' 'sha256-E1a0tMybjKidAq08P/4fTMFybjTopSlJPcvNgZ9eV10='; style-src 'self'; img-src 'self'; "
+            "default-src 'self'; script-src 'self' 'sha256-2IilLRP0mEfyf+sdj6O73c4ZUV/GmxFQAkoQJKizDB8='; style-src 'self'; img-src 'self'; "
             "media-src 'self' blob:; font-src 'self'; connect-src 'self'; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
         ),
@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
                     extra: dict | None = None, compress: bool = False) -> None:
         headers = dict(self.BASE_HEADERS)
         headers.update(extra or {})
-        if compress and len(body) >= config.GZIP_MIN_BYTES and media.accepts_gzip(self.headers.get("Accept-Encoding", "")):
+        if compress and len(body) >= config.GZIP_MIN_BYTES and media.accepts_encoding(self.headers.get("Accept-Encoding", "")):
             body = gzip.compress(body, compresslevel=6)
             headers["Content-Encoding"] = "gzip"
             headers["Vary"] = "Accept-Encoding"
@@ -221,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         headers = {"Cache-Control": "no-cache", "ETag": tag, "Vary": "Accept-Encoding"}
         if media.not_modified(self, self._hdr(headers)):
             return
-        if len(body) >= config.GZIP_MIN_BYTES and media.accepts_gzip(self.headers.get("Accept-Encoding", "")):
+        if len(body) >= config.GZIP_MIN_BYTES and media.accepts_encoding(self.headers.get("Accept-Encoding", "")):
             body = compressed
             headers["Content-Encoding"] = "gzip"
         return self._send_bytes(200, body, JSON_CT, headers)

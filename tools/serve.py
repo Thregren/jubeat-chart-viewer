@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import re
 import sys
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
@@ -17,7 +18,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(REPO / "jubeat_viewer" / "player"))
-from media import BoundedHTTPServer, copy_file_body, parse_range, prepare_file_response  # noqa: E402
+from media import (  # noqa: E402
+    BoundedHTTPServer, accepts_encoding, copy_file_body, parse_range, prepare_file_response, text_brotli_asset,
+)
 
 TEXT_SUFFIXES = {".html", ".js", ".css", ".json", ".svg"}
 
@@ -54,8 +57,8 @@ class RangeHandler(SimpleHTTPRequestHandler):
         if path.is_dir():
             path = next((path / name for name in ('index.html', 'index.htm') if (path / name).is_file()), path)
         resolved = path.resolve()
-        parts = path.relative_to(lexical_root).parts
-        if not resolved.is_relative_to(root) or any(part.startswith('.') for part in parts):
+        relative = path.relative_to(lexical_root)
+        if not resolved.is_relative_to(root) or any(part.startswith('.') for part in relative.parts):
             self.send_error(404, "File not found")
             return None
         if path.is_dir():
@@ -64,13 +67,22 @@ class RangeHandler(SimpleHTTPRequestHandler):
             self.send_error(404, "File not found")
             return None
 
+        headers = {}
+        palette = relative.parts[0] == "markers" and re.search(r"\.[a-f0-9]{20}\.bin$", path.name)
+        if palette or text_brotli_asset(relative.as_posix()):
+            headers["Vary"] = "Accept-Encoding"
+            if not self.headers.get("Range") and accepts_encoding(self.headers.get("Accept-Encoding", ""), "br"):
+                encoded = resolved.with_name(resolved.name + ".br").resolve()
+                if encoded.is_relative_to(root) and encoded.is_file():
+                    resolved = encoded
+                    headers["Content-Encoding"] = "br"
         try:
             source = open(resolved, "rb")
         except OSError:
             self.send_error(404, "File not found")
             return None
         stream, self._response_length = prepare_file_response(
-            self, source, self.guess_type(str(path)))
+            self, source, self.guess_type(str(path)), headers)
         return stream
 
     def copyfile(self, source, outputfile) -> None:

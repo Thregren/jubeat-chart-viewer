@@ -1,6 +1,7 @@
 """Build immutable catalog parts and marker metadata without changing chart timing."""
 from __future__ import annotations
 import copy
+import gzip
 import hashlib
 import io
 import json
@@ -11,8 +12,10 @@ import shutil
 import subprocess
 import wave
 from urllib.parse import quote
-from asset_hash import canonical_frontend, canonical_version_index, marker_atlas_files, sha256_file
-from media import write_atomic, safe_join
+from asset_hash import (
+    canonical_frontend, canonical_version_index, frontend_paths, marker_atlas_files, sha256_file,
+)
+from media import safe_join, text_brotli_asset, write_atomic
 from split_background_stories import INDEX as STORY_INDEX, parse_index
 from publish_site import app_version
 
@@ -112,6 +115,39 @@ def publish_catalog(root):
     return aliases
 
 
+def brotli_bytes(node, raw):
+    # Use the build-time Node runtime. The downloaded representation is decoded
+    # by HTTP, so the viewer needs no additional JavaScript or WASM decoder.
+    return subprocess.run([node, '-e', """
+        const zlib = require('node:zlib'), fs = require('node:fs');
+        const input = fs.readFileSync(0);
+        const encoded = zlib.brotliCompressSync(input, {
+            params: {[zlib.constants.BROTLI_PARAM_QUALITY]: 11}
+        });
+        if (!zlib.brotliDecompressSync(encoded).equals(input)) throw Error('Invalid Brotli output');
+        process.stdout.write(encoded);
+    """], input=raw, stdout=subprocess.PIPE, check=True).stdout
+
+
+def write_brotli_sidecars(root, paths):
+    node = shutil.which('node')
+    if not node:
+        return
+    for relative in sorted(set(paths)):
+        if not text_brotli_asset(relative):
+            continue
+        source = safe_join(root, relative)
+        sidecar = source.with_name(source.name + '.br')
+        if not source.is_file() or source.stat().st_size < 1024:
+            continue
+        if sidecar.is_file() and sidecar.stat().st_size:
+            continue
+        raw = source.read_bytes()
+        compressed = brotli_bytes(node, raw)
+        if len(compressed) < len(gzip.compress(raw, compresslevel=5, mtime=0)):
+            write_changed(sidecar, compressed)
+
+
 def optimize_markers(root, manifest):
     """Lossless per-channel atlases; raw frames remain available for older clients."""
     try:
@@ -124,6 +160,7 @@ def optimize_markers(root, manifest):
     outputs = []
     early = (manifest.get('hit_window_units') or {}).get('early', -155)
     default_hit = int(-early // (manifest.get('units_per_frame') or 10))
+    node = shutil.which('node')
     for design in result.get('designs', []):
         channels = {'MA': design['ma'], **{'H'+str(k): v for k,v in design['h'].items()}}
         hit_channels = [int(k) for k, n in design['h'].items() if n and str(k) in ('1', '2', '3', '4')]
@@ -141,7 +178,7 @@ def optimize_markers(root, manifest):
             hit = (design.get('timing') or {}).get('ma_hit_frame', default_hit)
             needed = min(count, max(1, hit + 1)) if channel == 'MA' else count
             webp = channel in ('MA', burst) and features.check('webp')
-            schema = 6 if design['id'] == 'tm0004' else 4
+            schema = (8 if node else 7) if design['id'] == 'tm0004' else 4
             try:
                 saved = json.loads(cache.read_bytes())
                 if (saved.get('schema') == schema and saved.get('webp') == webp and saved['identity'] == identity and saved.get('needed') == needed
@@ -171,21 +208,22 @@ def optimize_markers(root, manifest):
                 atlas.paste(atlas.crop((x-2,y+image.height-1,x+image.width+2,y+image.height)).resize((image.width+4,2), Image.Resampling.NEAREST), (x-2,y+image.height))
                 rects.append([x,y,image.width,image.height,image.getchannel('A').getextrema()[1]/255])
                 image.close()
-            def save_sheet(content, extension):
+            def save_sheet(content, extension, variant=''):
                 digest = hashlib.sha256(content).hexdigest()[:20]
-                relative = f"{design['dir']}/{design['prefix']}_{channel}.{digest}.{extension}"
+                relative = f"{design['dir']}/{design['prefix']}_{channel}{variant}.{digest}.{extension}"
                 write_changed(root/'markers'/relative, content)
                 return relative
 
             png = io.BytesIO()
             atlas.save(png, 'PNG', optimize=True)
-            metadata = dict(file=save_sheet(png.getvalue(), 'png'), width=atlas.width, height=atlas.height, rects=rects)
+            full_png = png.getvalue()
+            metadata = dict(file=save_sheet(full_png, 'png'), width=atlas.width, height=atlas.height, rects=rects)
             playback_height = ((needed + columns - 1) // columns) * (height + 4)
             if webp or playback_height < atlas.height:
                 # Retain full PNGs for older viewers and later frames. Keep every
                 # pixel and the original border of every rectangle used at startup.
                 with atlas.crop((0, 0, atlas.width, playback_height)) as sheet:
-                    best = png.getvalue()
+                    best = full_png
                     ext = 'png'
                     if playback_height < atlas.height:
                         prefix = io.BytesIO()
@@ -200,13 +238,20 @@ def optimize_markers(root, manifest):
                             with Image.open(io.BytesIO(data)) as check:
                                 if check.convert('RGBA').tobytes() == sheet.tobytes():
                                     best, ext = data, 'webp'
-                    if len(best) < len(png.getvalue()):
+                    if len(best) < len(full_png):
                         playback = dict(file=save_sheet(best, ext), height=playback_height)
                         if design['id'] == 'tm0004' and sheet.width*sheet.height <= 1024*1024:
                             from marker_blocks import pack_sheet
                             packed = pack_sheet(sheet)
-                            if len(packed) < len(best):
-                                playback['blocks'] = save_sheet(packed, 'bin')
+                            gzip_blocks = gzip.compress(packed, compresslevel=9, mtime=0)
+                            compressed = brotli_bytes(node, packed) if node else b''
+                            if compressed and len(compressed) < min(len(gzip_blocks), len(best)):
+                                # Keep negotiated URLs separate from legacy .bin references.
+                                blocks = save_sheet(gzip_blocks, 'bin', '_br')
+                                write_changed(root/'markers'/(blocks + '.br'), compressed)
+                                playback.update(blocks=blocks, brotli=hashlib.sha256(compressed).hexdigest())
+                            elif len(gzip_blocks) < len(best):
+                                playback['blocks'] = save_sheet(gzip_blocks, 'bin')
                         metadata['playbackSheet'] = playback
             atlas.close()
             atlases[channel] = metadata; outputs.extend(marker_atlas_files(metadata))
@@ -236,18 +281,35 @@ def compact_web_scripts(root, html):
             write_changed(path, code.encode('utf-8'))
 
 
-def bundle_player_controls(root, html, version):
-    # The marked controls are synchronous IIFEs. Leave customized markup and script attributes intact.
-    block = re.search(r'<!-- player-controls -->(.*?)<!-- /player-controls -->', html, re.S)
-    if not block:
-        return html
-    tag = re.compile(r'<script src="(static/[\w-]+\.js)\?[^"<>]*"></script>')
-    paths = tag.findall(block[1])
-    if len(paths) < 2 or tag.sub('', block[1]).strip():
-        return html
-    code = b';\n'.join(safe_join(root, path).read_bytes() for path in paths)
-    write_changed(root/'static/player-controls.js', code)
-    return html[:block.start()] + f'<script src="static/player-controls.js?v={version}"></script>' + html[block.end():]
+def bundle_frontend(root, html, version):
+    """Bundle each declared group, keeping assets in templates lazy."""
+    preserved = re.compile(r'<!--.*?-->|<template id="[\w-]+">.*?</template>', re.S)
+    formats = {
+        'js': (r'<script src="(static/[\w-]+\.js)\?[^"<>]*"></script>',
+               b';\n', '<script src="{url}"></script>'),
+        'css': (r'<link rel="stylesheet" href="(static/[\w-]+\.css)\?[^"<>]*"\s*/?>',
+                b'\n', '<link rel="stylesheet" href="{url}">'),
+    }
+    # The bootstrap ends with optional-assets.js. In recording mode its parser-inserted
+    # script installs presets before the browser reaches the separate controls bundle.
+    for name, extension in (('player-bootstrap', 'js'), ('player-controls', 'js'), ('player-styles', 'css')):
+        pattern, separator, tag = formats[extension]
+        block = re.search(fr'<!-- {name} -->(.*?)<!-- /{name} -->', html, re.S)
+        if not block:
+            continue
+        eager = preserved.sub('', block[1])
+        paths = re.findall(pattern, eager)
+        if len(paths) < 2 or re.sub(pattern, '', eager).strip():
+            continue
+        code = separator.join(safe_join(root, path).read_bytes() for path in paths)
+        if extension == 'css' and re.search(rb'@(?:import|charset|namespace)\b', code, re.I):
+            continue
+        relative = f'static/{name}.{extension}'
+        write_changed(root/relative, code)
+        retained = preserved.findall(block[1])
+        retained.append(tag.format(url=f'{relative}?v={version}'))
+        html = html[:block.start()] + '\n  '.join(retained) + html[block.end():]
+    return html
 
 
 def hash_frontend(root):
@@ -297,11 +359,12 @@ def hash_frontend(root):
     # Start the largest immutable shards before the reader's request queue fills.
     html = re.sub(r'^  <link data-version-preload [^>]*>\n', '', html, flags=re.M)
     catalog = root/'data/library.json'
+    indexes = json.loads(catalog.read_bytes()).get('versionIndexes', []) if catalog.is_file() else []
     shards = []
-    if catalog.is_file():
+    if indexes:
         sizes = []
-        for path in json.loads(catalog.read_bytes()).get('versionIndexes', []):
-            if path.startswith('data/versions/') and re.search(r'\.[a-f0-9]{20}\.json$', path):
+        for path in indexes:
+            if path.startswith('data/versions/') and text_brotli_asset(path):
                 part = safe_join(root, path)
                 if part.is_file():
                     size = part.stat().st_size
@@ -309,10 +372,11 @@ def hash_frontend(root):
                         sizes.append((size, path))
         shards = [f'  <link data-version-preload rel="preload" as="fetch" href="{quote(path)}" crossorigin="anonymous" fetchpriority="high">\n'
                   for _, path in sorted(sizes, reverse=True)[:12]]
-    html = html.replace('<head>\n', '<head>\n' + ''.join(shards) + marker_hint, 1)
+    # Let the first-beat atlases enter the connection queue before the catalog preloads.
+    html = html.replace('<head>\n', '<head>\n' + marker_hint + ''.join(shards), 1)
     compact_web_scripts(root, html)
-    html = bundle_player_controls(root, html, version)
-    for relative in set(re.findall(r'(?:src|href)="(static/[^"?]+)', html)):
+    html = bundle_frontend(root, html, version)
+    for relative in frontend_paths(html):
         if canonical_frontend(relative) != relative:
             continue
         source = safe_join(root, relative)
@@ -320,6 +384,7 @@ def hash_frontend(root):
         alias = relative + '.' + digest + source.suffix
         write_changed(root/alias, data)
         html = html.replace(relative+'?', alias+'?')
+    write_brotli_sidecars(root, frontend_paths(html).union(indexes))
     write_changed(root/'index.html', html.encode('utf-8'))
 
 

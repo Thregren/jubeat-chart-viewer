@@ -18,6 +18,34 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 class BuildAssets(unittest.TestCase):
+    def test_validator_accepts_webp_and_rejects_truncated_or_renamed_thumbs(self):
+        from random import Random
+        from verify_site import Report, check_song
+
+        try:
+            from PIL import Image, features
+        except ImportError:
+            self.skipTest("Pillow is required for image fixtures")
+        if not features.check("webp"):
+            self.skipTest("Pillow WebP support is required")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with Image.frombytes("RGB", (32, 32), Random(0).randbytes(32 * 32 * 3)) as image:
+                image.save(root / "cover.jpg")
+                image.save(root / "thumb.webp")
+            webp = (root / "thumb.webp").read_bytes()
+            (root / "truncated.webp").write_bytes(webp[:-10])
+            (root / "renamed.webp").write_bytes((root / "cover.jpg").read_bytes())
+
+            for thumb, valid in (("cover.jpg", True), ("thumb.webp", True),
+                                 ("truncated.webp", False), ("renamed.webp", False)):
+                with self.subTest(thumb=thumb):
+                    report = Report(strict=False)
+                    song = dict(id="test-thumb", charts=[], assets=dict(cover="cover.jpg", thumb=thumb))
+                    check_song(root, song, set(), report)
+                    self.assertEqual(not report.problems, valid, report.problems)
+
     def test_site_archive_prunes_hidden_paths_and_stores_compressed_video(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

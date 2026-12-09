@@ -86,6 +86,12 @@ find audio -type f -exec chmod 644 {} +
    `location` 段与 `gzip` 段贴进去（面板自带的 `listen 443`、证书、日志路径保留）
 4. 面板里开启 HTTPS + HTTP/2（HTTP/2 对首屏那一堆小图收益明显）
 
+构建会为带内容哈希的版本索引、前端文件和首拍色表一起生成 Brotli 文件。
+在 `http` 中加载 [Brotli 协商映射](brotli/map.conf)，并在站点的通用哈希资源
+`location` 前加载 [Brotli 资源规则](brotli/locations.conf)。资源 URL
+保持原样。不支持 Brotli 的浏览器继续走原有响应，`python3 tools/serve.py site`
+也支持相同的协商。
+
 ## 4. 建议加的访问保护
 
 曲目、封面、jubeat marker 的版权属于 KONAMI 及各素材作者，公开挂在公网等于对外分发。

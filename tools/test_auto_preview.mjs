@@ -7,7 +7,7 @@ const turn = () => new Promise(setImmediate);
 const deferred = () => {let resolve, reject; const promise = new Promise((a, b) => {resolve = a; reject = b;}); return {promise, resolve, reject};};
 const song = (id, preview = true) => ({id, assets: {audio: `songs/${id}/bgm.wav`, ...(preview ? {preview: `songs/${id}/preview.wav`} : {})}});
 
-function player(enabled = true) {
+function player(enabled = true, deferPreview = false) {
   class Element {
     constructor() {this.attributes = new Map(); this.listeners = {}; this.children = []; this.paused = true; this.currentTime = 0; this.plays = []; this.nextPlay = () => Promise.resolve();}
     setAttribute(k, v) {this.attributes.set(k, v);}
@@ -23,12 +23,24 @@ function player(enabled = true) {
   const transport = new Element(), errors = [], windowEvents = {};
   const window = {addEventListener(k, fn) {windowEvents[k] = fn;}};
   const document = {createElement: () => new Element(), querySelector: () => transport};
-  const module = {exports: {}}; vm.runInNewContext(source, {module, window, document});
-  let control, fullPlays = 0;
-  const A = {resourcePath: value => value, mediaUrl: value => value, els: {autoPreview: {checked: enabled}}, pause() {control?.stopPreview();}, play() {fullPlays++;}, toast: message => errors.push(message)};
+  const marker = deferred(), timers = new Map();
+  let nextTimer = 0;
+  const setTimeout = (callback, delay) => { assert.equal(delay, 4800); timers.set(++nextTimer, callback); return nextTimer; };
+  const clearTimeout = handle => timers.delete(handle);
+  const expireTimers = () => { for (const callback of [...timers.values()]) callback(); };
+  if (deferPreview) {
+    window.location = {protocol: 'https:'};
+    window.navigator = {userActivation: {isActive: true}, userAgentData: {brands: [{brand: 'Chromium'}]}};
+  }
+  const module = {exports: {}}; vm.runInNewContext(source, {module, window, document, setTimeout, clearTimeout});
+  let control, fullPlays = 0, pauses = 0;
+  const A = {resourcePath: value => value, mediaUrl: value => value, els: {autoPreview: {checked: enabled}},
+    firstMarkerPending: () => true, firstMarkerReady: marker.promise,
+    pause() {pauses++; control?.stopPreview();}, play() {fullPlays++;}, toast: message => errors.push(message)};
   control = module.exports.install(A);
   const [button, audio] = transport.children;
-  return {A, control, button, audio, window, windowEvents, errors, get fullPlays() {return fullPlays;}};
+  return {A, control, button, audio, window, windowEvents, errors, marker, expireTimers,
+    get fullPlays() {return fullPlays;}, get pauses() {return pauses;}};
 }
 
 test('selection automatically loops the original preview, never the full audio', async () => {
@@ -106,4 +118,52 @@ test('failed preview does not fall back to full audio or retry continuously', as
   h.control.show(song('a')); await turn();
   assert.equal(h.errors.length, 1); assert.equal(h.audio.plays.length, 1); assert.equal(h.fullPlays, 0);
   assert.equal(h.button.getAttribute('aria-busy'), 'false'); assert.equal(h.audio.paused, true);
+});
+
+
+const playableSong = id => ({...song(id), charts: [{code: 'EXT'}]});
+
+for (const resolve of ['marker ready', 'timeout']) test(`cold automatic preview starts once after ${resolve}`, async () => {
+  const h = player(true, true);
+  h.control.show(playableSong('a'));
+  assert.equal(h.audio.plays.length, 0);
+  assert.equal(h.pauses, 1);
+  assert.equal(h.button.getAttribute('aria-busy'), 'false');
+  if (resolve === 'marker ready') h.marker.resolve();
+  else h.expireTimers();
+  await turn();
+  h.marker.resolve(); h.expireTimers(); await turn();
+  assert.deepEqual(h.audio.plays, ['songs/a/preview.wav']);
+  assert.equal(h.pauses, 1);
+  assert.equal(h.button.getAttribute('aria-pressed'), 'true');
+});
+
+test('switching songs replaces a preview queued behind the first Marker', async () => {
+  const h = player(true, true);
+  h.control.show(playableSong('a'));
+  h.control.show(playableSong('b'));
+  h.marker.resolve(); await turn();
+  assert.deepEqual(h.audio.plays, ['songs/b/preview.wav']);
+});
+
+for (const action of ['manual', 'stop', 'disable', 'pagehide']) test(`${action} clears queued automatic preview`, async () => {
+  const h = player(true, true);
+  h.control.show(playableSong('a'));
+  if (action === 'manual') await h.button.listeners.click();
+  if (action === 'stop') h.control.stopPreview();
+  if (action === 'disable') { h.A.els.autoPreview.checked = false; h.control.cancelAutoPreview(); }
+  if (action === 'pagehide') h.windowEvents.pagehide();
+  h.marker.resolve(); h.expireTimers(); await turn();
+  assert.deepEqual(h.audio.plays, action === 'manual' ? ['songs/a/preview.wav'] : []);
+});
+
+test('a loaded Marker, a preview-only song and non-Chromium callers start previews directly', async () => {
+  const warm = player(true, true);
+  warm.A.firstMarkerPending = () => false;
+  warm.control.show(playableSong('a'));
+  const previewOnly = player(true, true);
+  previewOnly.control.show({...playableSong('a'), resourceOnly: true});
+  const fallback = player();
+  fallback.control.show(playableSong('a'));
+  for (const h of [warm, previewOnly, fallback]) assert.deepEqual(h.audio.plays, ['songs/a/preview.wav']);
 });

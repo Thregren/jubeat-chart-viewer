@@ -1,6 +1,5 @@
 """Lossless 4×4 color/alpha palettes for Marker sheets, including transparent RGB."""
 from functools import lru_cache
-import gzip
 import struct
 
 
@@ -70,5 +69,5 @@ def pack_sheet(image):
             alpha_count = encode(opacities, alpha_palette(tuple(sorted(set(opacities)))), alpha, alpha_indices)
             counts.append(rgb_count * 16 + alpha_count)
     header = struct.pack('<4s6I', b'JBP2', width, height, len(colors)//3, len(alpha), len(color_indices), len(alpha_indices))
-    return gzip.compress(b''.join((header, counts, colors[::3], colors[1::3], colors[2::3],
-                                   alpha, color_indices, alpha_indices)), compresslevel=9, mtime=0)
+    return b''.join((header, counts, colors[::3], colors[1::3], colors[2::3],
+                     alpha, color_indices, alpha_indices))

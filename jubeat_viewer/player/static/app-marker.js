@@ -210,10 +210,11 @@
         const fallback = img._tries && atlas?.fallback;
         if (fallback) src = fallback.file + (img._tries > 1 ? '?markerRetry=' + img._tries : '');
         const response=await fetch(src,{signal:abort.signal,cache:/\.[a-f0-9]{20}\./.test(src)?'force-cache':'default'});
-        const bytes=await window.JubeatRuntime.readBytes(response,4*1024*1024);
-        assertCurrent();
         const webp = !fallback && atlas?.webp;
         const blocks = !fallback && atlas?.blocks;
+        const unpackLimit = blocks ? 28 + 81*Math.ceil((atlas.width+2)/4)*Math.ceil((atlas.height+2)/4) : 0;
+        const bytes = await window.JubeatRuntime.readBytes(response, blocks ? unpackLimit : 4*1024*1024);
+        assertCurrent();
         const dimensions = blocks ? atlas : webp ? window.JubeatRuntime.losslessWebpSize(bytes) : window.JubeatRuntime.pngSize(bytes);
         const sheetBytes=dimensions.width*dimensions.height*4;
         if (atlas && (atlas.width !== dimensions.width || (fallback || atlas).height !== dimensions.height)) {
@@ -224,15 +225,19 @@
         const cropAtlas = atlas && (recording || atlas.frameBytes < sheetBytes * 0.8);
         const frameBytes = cropAtlas ? atlas.frameBytes : 0;
         // During palette expansion the packed stream and straight RGBA pixels coexist with the bitmap.
-        const unpackLimit = blocks ? Math.min(8*1024*1024, 28 + 81*Math.ceil((atlas.width+2)/4)*Math.ceil((atlas.height+2)/4)) : 0;
         reserved=sheetBytes+frameBytes+(blocks ? 2*unpackLimit+sheetBytes : 0);
         trimFrameCache(reserved+reservedFrameBytes);
         const used=[...markerCfg.images.values()].reduce((sum,image)=>sum+(image._ownedBytes || image.naturalWidth*image.naturalHeight*4),0);
         if(used+reservedFrameBytes+reserved>FRAME_CACHE_BYTES){reserved=0;throw Error('Marker 解码预算不足');}
         reservedFrameBytes+=reserved;
         if (blocks) {
-          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'), {signal:abort.signal});
-          const packed = await window.JubeatRuntime.readBytes(new Response(stream), unpackLimit);
+          let packed = bytes;
+          // With Content-Encoding: br, fetch already returns the palette stream.
+          // Older servers and portable packages still send the gzip palette file.
+          if (new Uint8Array(bytes)[0] === 0x1f) {
+            const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'), {signal:abort.signal});
+            packed = await window.JubeatRuntime.readBytes(new Response(stream), unpackLimit);
+          }
           assertCurrent();
           const pixels = window.JubeatRuntime.unpackMarkerBlocks(packed, atlas.width, atlas.height);
           source = await window.createImageBitmap(new ImageData(pixels, atlas.width, atlas.height), {premultiplyAlpha:'none'});
@@ -469,37 +474,14 @@
     } finally { clearTimeout(timer); A.markerLibrary?.refresh(); A.updateLoadMeter?.(); }
   }
 
-  /**
-   * 一套设计要用的帧分两组 —— 切过去之前等的只有第一组：
-   *
-   *   gateFrameUrls()   MA 接近动画（24 帧），到齐后才切设计。
-   *                     FR 常驻背景不显示，也不下载。
-   *   burstFrameUrls()  命中爆发 H（只用得到 PERFECT 那一档，16 帧）。它只在命中那一瞬
-   *                     出现，画的时候又有退帧兜底，所以不挡切换，跟着后台补齐就行。
-   *
-   * 另外三档 H 占了整套素材一半的字节却永远不会被画出来（查看器是按全 PERFECT 播的，
-   * 见 drawMarkers），不预热它们，首次使用一套设计要拉的数据量直接减半。
-   */
-  function gateFrameUrls(design) {
-    const urls = [];
-    // After the hit, playback uses H instead of the remaining MA frames.
-    const ma = Math.min(Math.max(0, Number(design.ma) || 0), maHitFrame(design) + 1);
-    for (let i = 0; i < ma; i++) {
-      const url = frameUrl(design, "MA", i);
-      urls.push(atlasFrames.get(url)?.file || url);
+  /** Resolve each playback frame to its sheet, including frames outside a compact sheet. */
+  function playbackFrameFiles(design, channel, count) {
+    const files = new Set();
+    for (let i = 0; i < count; i++) {
+      const url = frameUrl(design, channel, i);
+      files.add(atlasFrames.get(url)?.file || url);
     }
-    return [...new Set(urls)];
-  }
-
-  function burstFrameUrls(design) {
-    const tier = tierOf(design);
-    if (!tier) return [];
-    const atlas = design.atlases?.["H"+tier];
-    if (atlas) return [markerUrl(playbackFile(atlas.playbackSheet || atlas))];
-    const urls = [];
-    const n = Math.max(0, Number(design.h && design.h[tier]) || 0);
-    for (let i = 0; i < n; i++) urls.push(frameUrl(design, `H${tier}`, i));
-    return urls;
+    return [...files];
   }
 
   /**
@@ -514,9 +496,7 @@
   // 切设计的令牌 + 门槛：连着换两次时只让最后一次生效（先来的那套加载慢，不能把
   // 后来选的顶掉）；要用的素材没齐就先别切过去。
   //
-  // 这个超时是**安全网**，不是常规路径：门槛只卡 MA 接近动画，
-  // 正常情况下零点几秒就过；真撞上「连得上但慢得没边」的网络，也不能把界面钉死。
-  // 超时兜底交出去之后，退帧策略（frameForChannel）保证格子不会开天窗。
+  // 首次选用设计等接近和命中帧。已有设计时，切换只等接近帧，超时后交给退帧策略。
   let selectToken = 0;
   const SELECT_GATE_MS = 12000;
 
@@ -545,8 +525,11 @@
       repaintSoon();
       return;
     }
-    const gateUrls = gateFrameUrls(design);
-    const burstUrls = burstFrameUrls(design);
+    // Playback switches from approach to hit at maHitFrame; only the highest hit tier is used.
+    const approachCount = Math.min(design.ma ?? 0, maHitFrame(design) + 1);
+    const gateUrls = playbackFrameFiles(design, "MA", approachCount);
+    const tier = tierOf(design);
+    const burstUrls = tier ? playbackFrameFiles(design, "H" + tier, design.h[tier]) : [];
     // The first selection has no previous animation to draw while its hit frames arrive.
     if (!markerCfg.design) gateUrls.push(...burstUrls);
     const gate = preloadUrls(gateUrls);

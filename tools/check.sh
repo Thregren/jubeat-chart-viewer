@@ -151,6 +151,7 @@ if [ "$WANT_FULL" = 1 ]; then
         && node tools/browser/library-order-regression.mjs "$base" \
         && node tools/browser/library-controls-regression.mjs "$base" \
         && node tools/browser/memo-download-regression.mjs "$base" \
+        && node tools/browser/record-bootstrap-regression.mjs "$base" \
         && JUBEAT_PREVIEW_URL="$base" node tools/browser/check-audio-rate.mjs \
         && JUBEAT_PREVIEW_URL="$base" node tools/browser/speed-seek-regression.mjs
       result=$?

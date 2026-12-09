@@ -35,7 +35,7 @@ Options -Indexes
   # 静态文件由 Apache 直发时不经过 index.php，安全头只能写在这里。
   # 与 deploy/security-headers.conf 逐条同序（唯一差别：Apache 上这里假定站点是
   # HTTPS，所以保留 upgrade-insecure-requests；本地预览走 `php -S`，不读 .htaccess）。
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-E1a0tMybjKidAq08P/4fTMFybjTopSlJPcvNgZ9eV10='; style-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-2IilLRP0mEfyf+sdj6O73c4ZUV/GmxFQAkoQJKizDB8='; style-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; upgrade-insecure-requests"
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "no-referrer"
   Header always set X-Frame-Options "SAMEORIGIN"

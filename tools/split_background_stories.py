@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the individual static story payloads from the built-in catalog."""
+"""Copy the built-in story shards or split an explicitly supplied legacy catalog."""
 import argparse
 import hashlib
 import json
@@ -13,6 +13,7 @@ from package_publication import publication_lock, snapshot_file
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jubeat_viewer/player"))
 from media import write_atomic
 
+STATIC = Path(__file__).resolve().parents[1] / "jubeat_viewer/player/static"
 INDEX = "background-stories-index.js"
 PREVIOUS = ".background-stories.build-previous"
 INDEX_PREFIX = "window.JUBEAT_BACKGROUND_STORY_FILES = "
@@ -71,7 +72,7 @@ def write_generation(output: Path, files: dict[str, bytes], *, snapshot: Path | 
             path.unlink()
 
 
-def copy_story_assets(source: Path, output: Path, *, complete: bool = False) -> None:
+def copy_story_assets(source: Path, output: Path, *, complete: bool = False) -> int:
     """Install exactly the indexed payloads and retain the last valid generation."""
     files = read_generation(source)
     complete_flag = COMPLETE.encode()
@@ -89,12 +90,15 @@ def copy_story_assets(source: Path, output: Path, *, complete: bool = False) -> 
             raise ValueError("Background story rollback directory is a symlink")
         write_generation(backup, rollback, snapshot=output)
     write_generation(output, files)
+    return len(files) - 1
 
 
-def split_catalog(source: Path, output: Path, *, complete: bool = False) -> int:
+def split_catalog(source: Path | None, output: Path, *, complete: bool = False) -> int:
     output = output.resolve()
     lock_dir = output.parent / f".{output.name}.stories.build-lock"
     with publication_lock(lock_dir, "split"), tempfile.TemporaryDirectory(dir=lock_dir) as name:
+        if source is None:
+            return copy_story_assets(STATIC, output, complete=complete)
         script = source.read_text(encoding="utf-8")
         start = script.index('{"documentCount":')
         catalog, _ = json.JSONDecoder().raw_decode(script, start)
@@ -118,10 +122,9 @@ def split_catalog(source: Path, output: Path, *, complete: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    static = Path(__file__).resolve().parents[1] / "jubeat_viewer/player/static"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=static / "background-stories-data.js")
-    parser.add_argument("--out", type=Path, default=static)
+    parser.add_argument("--source", type=Path, help="Optional legacy JS catalog to import")
+    parser.add_argument("--out", type=Path, default=STATIC)
     parser.add_argument("--complete", action="store_true",
                         help="Skip the legacy catalog download when this index covers all stories")
     args = parser.parse_args()

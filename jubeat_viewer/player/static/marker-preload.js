@@ -17,7 +17,9 @@
     const link = document.createElement('link');
     link.rel = 'preload';
     link.as = 'fetch';
-    if (path === paths[0]) link.fetchPriority = 'low';
+    // The hit sheet is the longer transfer. Keep the smaller approach
+    // sheet low priority so the catalog can render while both are loading.
+    link.fetchPriority = path === paths[0] ? 'low' : 'high';
     link.crossOrigin = 'anonymous';
     link.href = url.href;
     document.head.appendChild(link);

@@ -32,7 +32,7 @@ PLAYER_DIR = REPO / "jubeat_viewer" / "player"
 sys.path.insert(0, str(PLAYER_DIR))
 
 import markers as markers_mod  # noqa: E402
-from asset_hash import marker_atlas_files, canonical_version_index, is_hashed  # noqa: E402
+from asset_hash import canonical_version_index, frontend_paths, is_hashed, marker_atlas_files, sha256_file  # noqa: E402
 import version as version_mod  # noqa: E402
 
 PASS, FAIL, WARN = "\033[32m✓\033[0m", "\033[31m✗\033[0m", "\033[33m!\033[0m"
@@ -134,10 +134,15 @@ def check_song(out: Path, song: dict, want: set[str], r: "Report") -> None:
         if size:
             try:
                 with open(path, "rb") as fh:
-                    head = fh.read(2)
+                    head = fh.read(16)
             except OSError:
                 head = b""
-        r.check(f"缩略图 {thumb}", size > 128 and head == b"\xff\xd8", f"{size}B")
+        if path.suffix.lower() == ".webp":
+            valid = (head[:4] == b"RIFF" and int.from_bytes(head[4:8], "little") == size - 8
+                     and head[8:12] == b"WEBP" and head[12:16] in (b"VP8 ", b"VP8L", b"VP8X"))
+        else:
+            valid = head.startswith(b"\xff\xd8")
+        r.check(f"缩略图 {thumb}", size > 128 and valid, f"{size}B")
 
 
 def main() -> int:
@@ -169,7 +174,7 @@ def main() -> int:
     if want_version:
         r.check("前端 ?v= 与 VERSION 一致",
                 set(static_refs) == {want_version}, f"{sorted(set(static_refs))} vs {want_version}")
-    for ref in sorted(set(_static_files(index_html))):
+    for ref in sorted(frontend_paths(index_html)):
         want.add(ref)
         r.check(f"前端资源 {ref}", (out / ref).is_file())
 
@@ -237,7 +242,9 @@ def main() -> int:
             for atlas in design.get('atlases',{}).values():
                 for name in marker_atlas_files(atlas):
                     relative='markers/'+name;want.add(relative)
-                    r.check('marker 图集 '+relative,(out/relative).is_file())
+                    file = out/relative
+                    if r.check('marker 图集 '+relative,file.is_file()) and name.endswith('.bin.br'):
+                        r.check('Marker Brotli 校验和 '+relative, sha256_file(file) == atlas['playbackSheet']['brotli'])
         r.check("marker 设计数量", len(designs) >= args.min_markers, f"{len(designs)} 套")
         r.check("marker 贴图齐全", not missing,
                 f"缺 {len(missing)}/{total} 张，例如 {missing[:2]}")
@@ -274,13 +281,6 @@ def main() -> int:
         total = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
         print(f"  站点 {out}\n  曲目 {len(songs)} 首｜文件占 {total / 2**20:.0f} MB")
     return r.summary()
-
-
-def _static_files(index_html: str) -> set[str]:
-    """index.html 引用的本地资源（static/...），用于核对文件真的在。"""
-    import re
-
-    return set(re.findall(r'(?:src|href)="(static/[^"?]+)', index_html))
 
 
 if __name__ == "__main__":

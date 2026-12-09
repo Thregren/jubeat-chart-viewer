@@ -50,6 +50,8 @@ HTML/CSS/JS）、`tools/`、`deploy/`、`electron/` 里的脚本、配置与应�
 | `jubeat_viewer/player/static/index.html`（`.brand-gh`） | GitHub octicon 图标 | MIT © GitHub, Inc. |
 | `electron/` | Electron、electron-builder | MIT |
 | `jubeat_viewer/player/thumbs.py` | Pillow（可选，缺省时回落 macOS `sips`） | HPND |
+| `jubeat_viewer/player/static/video-media.js` | Mediabunny 1.66.5，将浏览器编码的帧和音轨封装为 MP4 / WebM。可从 [npm 发布包](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.5.tgz) 获取对应的 TypeScript 源码和许可全文。 | MPL-2.0 © Vanilagy |
+| `video-aac.js`、`video-aac-worker.js` | Mediabunny AAC Encoder 1.66.5。[对应源码、构建方法与许可全文](https://registry.npmjs.org/@mediabunny/aac-encoder/-/aac-encoder-1.66.5.tgz)。主线程入口使用同源 Worker 路径，跳过负时间戳的 AAC 预填充帧，并成批发送 PCM。Worker 按原有帧边界调用编码器，内含未修改的 [FFmpeg AAC 源码版本](https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b)。 | MPL-2.0 © Vanilagy and contributors。FFmpeg LGPL-2.1-or-later |
 | Electron 打包产物 | 随包附带 Electron 及其依赖的许可文件 | 见包内 `LICENSES.chromium.html` |
 
 Python 侧除 Pillow 外只用标准库。

@@ -46,6 +46,16 @@ test('early catalog read is reused once, and a forced refresh supersedes it', as
   await next(true).result;
   assert.equal(abandoned.signal.aborted, true);
 });
+test('recording catalog does no work until a caller requests it', async t => {
+  const scope = new R.RequestScope();
+  t.after(() => scope.cancel());
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(manifest(0)));
+  const read = D.catalogReader({PATHS: {library: 'library.json'}}, R, scope, {early: false});
+  await turn();
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual((await read(false).result).songs, []);
+  assert.equal(fetch.mock.callCount(), 1);
+});
 test('early catalog failures remain available to the UI and allow retry', async t => {
   const scope = new R.RequestScope();
   t.after(() => scope.cancel());

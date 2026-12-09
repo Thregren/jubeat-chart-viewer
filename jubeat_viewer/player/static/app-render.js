@@ -122,11 +122,12 @@
 
     // marker 接近 / 判定动画 + 节拍指示
     drawMarkers(mediaT);
-    if(!A.mode?.ownsFrame)A.drawFirstMarker(mediaT);
-    if(A.mode?.ownsFrame&&A.mode.paintDensity)A.mode.paintDensity();
-    else drawDensity(mediaT);
-    A.drawTimeline?.(mediaT);
-    A.memo?.paint?.(mediaT, PAD_LIGHT_TIMING);
+    const mode = A.mode;
+    if (!mode?.ownsFrame || mode.videoExport) A.drawFirstMarker(mediaT);
+    if (mode?.ownsFrame && mode.paintDensity) mode.paintDensity();
+    else if (mode?.videoLayers?.density !== false) drawDensity(mediaT);
+    if (mode?.videoLayers?.timeline !== false) A.drawTimeline?.(mediaT);
+    if (!mode?.videoExport) A.memo?.paint?.(mediaT, PAD_LIGHT_TIMING);
   }
 
   // 画面「需要重画」的脏标记 + 把渲染循环重新点起来的入口。

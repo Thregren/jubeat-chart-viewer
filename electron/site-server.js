@@ -210,6 +210,9 @@ function serve(rootDir, options = {}) {
             "Accept-Ranges": "bytes",
             "Cache-Control": cacheControl(rel),
           };
+          if (/^\/static\/video-aac-worker\.js(?:\.[a-f0-9]{20}\.js)?$/.test(rel)) {
+            headers["Content-Security-Policy"] = "default-src 'none'; script-src 'wasm-unsafe-eval'";
+          }
           const range = parseRange(req.headers.range, stat.size);
           if (!range) {
             return sendFile(req, res, resolved, { ...headers, "Content-Length": stat.size }, 200);

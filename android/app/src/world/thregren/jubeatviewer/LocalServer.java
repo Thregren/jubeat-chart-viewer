@@ -379,6 +379,9 @@ public final class LocalServer {
         h.put("Accept-Ranges", "bytes");
         h.put("Cache-Control", cacheControl(rel));
         safety(h);
+        if (rel.matches("static/video-aac-worker\\.js(?:\\.[a-f0-9]{20}\\.js)?$")) {
+            h.put("Content-Security-Policy", "default-src 'none'; script-src 'wasm-unsafe-eval'");
+        }
 
         long[] rng = HttpRange.parseRange(rangeHeader, size);
         long start = 0;

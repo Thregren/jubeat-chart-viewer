@@ -184,135 +184,111 @@
     } catch (_) { /* Unsupported or denied audio must not stop music playback. */ }
   }
 
-  function playSe(name, t, gain, dest = null, { rate = 1, highpass = 0, duration = 0, level = 1, sampleAmp = SAMPLE_AMP } = {}) {
-    const buf = seCache.get(name);
-    if (buf && buf !== "loading") {
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      if (src.playbackRate) src.playbackRate.value = rate;
-      const g = audioCtx.createGain();
-      // 响度统一：gain 是唯一幅度基准，level 只做多声叠加的 1/sqrt(n) 能量补偿
-      // （双击 / 齐拍每声 0.72）。SAMPLE_AMP 把素材电平拉到与合成音同一条起跑线，
-      // 两条路径再由 sfxBus() 的 preGain + 软限幅统一提升到目标响度。
-      // 最终幅度钳制在 [0.05, 1.2]。
-      const amp = Math.min(1.2, Math.max(0.05, gain * sampleAmp * level));
-      g.gain.value = amp;
-      let input = src;
-      if (highpass > 0 && audioCtx.createBiquadFilter) {
-        const filter = audioCtx.createBiquadFilter();
-        filter.type = "highpass";
-        filter.frequency.value = highpass;
-        src.connect(filter);
-        input = filter;
-      }
-      input.connect(g).connect(dest || audioCtx.destination);
-      src.start(t);
-      // 16 分档不能让长拖尾盖住后一音：统一截短并在结尾 20ms 淡出。
-      // 淡出只改包络，不额外叠加任何增益变化。
-      if (duration > 0) {
-        const end = t + duration;
-        g.gain.setValueAtTime(amp, Math.max(t + 0.001, end - 0.02));
-        g.gain.exponentialRampToValueAtTime(0.0001, end);
-        src.stop(end);
-      }
-      return true;
+  function sampleBuffer(name) {
+    const buffer = seCache.get(name);
+    return buffer === "loading" ? null : buffer;
+  }
+
+  function playSe(context, buffer, at, gain, destination,
+    { rate = 1, duration = 0, level = 1, sampleAmp = SAMPLE_AMP } = {}) {
+    if (!buffer) return false;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    const volume = context.createGain();
+    const amp = Math.min(1.2, Math.max(0.05, gain * sampleAmp * level));
+    volume.gain.value = amp;
+    source.connect(volume).connect(destination);
+    source.start(at);
+    if (duration > 0) {
+      const end = at + duration;
+      volume.gain.setValueAtTime(amp, Math.max(at + 0.001, end - 0.02));
+      volume.gain.exponentialRampToValueAtTime(0.0001, end);
+      source.stop(end);
     }
-    return false;
+    return true;
   }
 
-  /**
-   * 音色组归一化：接受当前菜单支持的音色。
-   * 空值（关）与旧 localStorage / 旧缓存里的 billy、nyan 等已删除分组、
-   * 其它非法值统一返回 "" 静音兜底，避免非法分组走到发声分支报错。
-   * 真正的设置迁移在 app-wiring.js 完成。
-   */
   function normalizedKind(value) {
-    if (value === "abc" || value === "cabinet" || value === "taiko" || value === "clap") return value;
-    return "";
+    return ["abc", "cabinet", "taiko", "clap"].includes(value) ? value : "";
   }
 
-  /**
-   * 统一的按键音出口。
-   * variant = normal（普通）/ sixteenth（16 分及更密）/ chord（同押）。
-   * when = 精确的响铃时刻（WebAudio 时间轴）；dest = 可整体撤销的排程输出总线。
-   *
-   * 设计：三档都由「本组同一基础素材」或「本组同族合成音」派生，删掉按拍位轮换音色
-   * 与跨组共用的标记音；各档共用 gain = metroGain(SFX_GAIN)。素材优先、缺失则整档回落到
-   * SFX_VOICES[kind][variant]。整体响度由 sfxBus() 的 preGain + 软限幅统一提供。
-   */
+  // Preview, playback, and export share both the samples and the voice envelopes.
+  function playVoice(context, destination, kind, variant, at, gain, buffer, preload) {
+    if (kind === "abc") {
+      SFX.soundABC(context, at, variant, destination, gain * 1.8);
+      return;
+    }
+    const voice = variant === "sixteenth" || variant === "chord" ? variant : "normal";
+    const play = (name, time, options) => playSe(context, buffer(name), time, gain, destination, options);
+    if (kind === "cabinet") {
+      const sample = voice === "chord" ? CABINET_SAMPLES.chord : CABINET_SAMPLES.normal;
+      if (!play(sample.name, at, { sampleAmp: sample.amp })) {
+        preload(sample.name);
+        SFX.SFX_VOICES?.taiko?.[voice]?.(context, at, gain, destination);
+      }
+      return;
+    }
+    if (kind === "clap" && voice === "chord") {
+      if (play(CLAP_CHORD.name, at, { sampleAmp: CLAP_CHORD.amp })) return;
+      preload(CLAP_CHORD.name);
+    }
+    if (kind === "taiko") {
+      const names = voice === "chord" ? ["don", "ka"] : ["don"];
+      if (names.every(name => buffer(name))) {
+        if (voice === "sixteenth") {
+          const options = { rate: 1.35, duration: 0.11, level: 0.72 };
+          play("don", at, options);
+          play("don", at + 0.03, options);
+        } else if (voice === "chord") {
+          const options = { duration: 0.34, level: 0.72 };
+          play("don", at, options);
+          play("ka", at + 0.045, options);
+        } else play("don", at, { duration: 0.34 });
+        return;
+      }
+      names.forEach(name => preload(name));
+    }
+    SFX.SFX_VOICES?.[kind]?.[voice]?.(context, at, gain, destination);
+  }
+
   function playSoundVariant(variant, when = null, dest = null) {
     const kind = normalizedKind(els.metroSound.value);
-    if (!kind) return;
-    // 防御旧缓存页面 / 旧调用方传来的非法档位：一律按 normal 处理。
-    const v = variant === "sixteenth" || variant === "chord" ? variant : "normal";
+    const gain = metroGain(SFX_GAIN);
+    if (!kind || gain <= 0) return;
     try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const t = when != null ? when : audioCtx.currentTime + 0.005;
-      const gain = metroGain(SFX_GAIN);
-      if (gain <= 0) return;
-      // 试听和排程使用同一个音效总线。
-      const out = dest || sfxBus() || audioCtx.destination;
-      if (kind === "abc") {
-        SFX.soundABC(audioCtx, t, variant, out, gain * 1.8);
-        return;
-      }
-      if (kind === "cabinet") {
-        const voice = v === "chord" ? CABINET_SAMPLES.chord : CABINET_SAMPLES.normal;
-        if (!playSe(voice.name, t, gain, out, { sampleAmp: voice.amp })) {
-          prepareCabinetSamples();
-          SFX.SFX_VOICES?.taiko?.[v]?.(audioCtx, t, gain, out);
-        }
-        return;
-      }
-
-      if (kind === "clap" && v === "chord") {
-        if (playSe(CLAP_CHORD.name, t, gain, out, { sampleAmp: CLAP_CHORD.amp })) return;
-        seProbe(CLAP_CHORD.name);
-      }
-
-      // 太鼓使用 don，同押额外叠 ka。其余合成音直接走 SFX_VOICES。
-      const base = kind === "taiko" ? "don" : "";
-      // 每档所需的素材序列：normal 单声、sixteenth 同素材双击、chord 同素材两次
-      // （taiko 为 don + ka）。整档一起判断，避免素材 / 合成混着播。
-      const samples = !base ? []
-        : v === "chord" ? ["don", "ka"]
-        : v === "sixteenth" ? [base, base]
-        : [base];
-      const ready = (name) => {
-        const buf = seCache.get(name);
-        return !!buf && buf !== "loading";
-      };
-      const useSample = samples.length > 0 && samples.every(ready);
-
-      if (useSample) {
-        if (v === "sixteenth") {
-          // 只靠 rate 1.35 升调 + 双击（间隔 0.03s）+ 截短 0.11s 淡出区分，
-          // 不做高切：实测 900Hz 高切会把 don 这类低鼓素材削掉 11dB，
-          // 16 分档反而明显比普通档轻。响度统一优先，尖锐感交给升调与双击。
-          const opt = { rate: 1.35, duration: 0.11, level: 0.72 };
-          playSe(base, t, gain, out, opt);
-          playSe(base, t + 0.03, gain, out, opt);
-        } else if (v === "chord") {
-          // 同素材两次（taiko 为 don + ka），间隔 0.045s，每声 level 0.72，
-          // rate 1.0 / 不做 highpass / duration 上限 0.34。
-          samples.forEach((name, i) =>
-            playSe(name, t + i * 0.045, gain, out, { duration: 0.34, level: 0.72 }));
-        } else {
-          // normal：单声，rate 1.0 / 不做 highpass / duration 上限 0.34，level 1。
-          playSe(base, t, gain, out, { duration: 0.34 });
-        }
-        return;
-      }
-
-      // 素材缺失 → 先触发本档素材预热（首拍回落、下一拍可用真素材），
-      // 再整档回落到本组合成音。SFX_VOICES 用可选链兜底：旧 mock / 旧缓存页面没有它时
-      // 静默跳过而不抛错。
-      if (samples.length) for (const name of new Set(samples)) seProbe(name);
-      const voice = SFX.SFX_VOICES?.[kind]?.[v];
-      if (voice) voice(audioCtx, t, gain, out);
+      audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+      playVoice(audioCtx, dest || sfxBus() || audioCtx.destination, kind, variant,
+        when ?? audioCtx.currentTime + 0.005, gain, sampleBuffer, seProbe);
     } catch (_) {
       /* Unsupported audio must not interrupt music playback or note scheduling. */
     }
+  }
+
+  async function prepareRecordingSfx({ kind, volume, chordSound }, notes, parsed) {
+    const gain = SFX_GAIN * volume;
+    if (!normalizedKind(kind) || !gain) return { hits: [], connect: () => () => {} };
+    const names = kind === "cabinet" ? Object.values(CABINET_SAMPLES).map(sample => sample.name)
+      : kind === "clap" ? [CLAP_CHORD.name] : kind === "taiko" ? ["don", "ka"] : [];
+    if (names.length) audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const samples = new Map(await Promise.all(names.map(async name => {
+      seProbe(name);
+      await seLoads.get(name)?.promise;
+      return [name, sampleBuffer(name)];
+    })));
+    const hits = [];
+    for (const note of notes) {
+      if (note.t - (hits.at(-1)?.t ?? -Infinity) < 1e-4) continue;
+      const kindOfHit = hitVariant(note, kind, parsed, note.groupSize > 1, chordSound);
+      hits.push({ t: note.t, kind: kindOfHit });
+    }
+    return {
+      hits,
+      connect(context, destination) {
+        const { bus } = createSfxBus(context, destination);
+        return (at, variant) => playVoice(context, bus, kind, variant, at, gain, name => samples.get(name), () => {});
+      },
+    };
   }
 
   /** 兼容入口：忽略传入的 accent 参数，恒播 normal。真正的 note 发声走 playHitSound 的档位判定。 */
@@ -335,20 +311,18 @@
    * 每个 note 批次命中时响一次，hold 的头拍也算。优先使用谱面保存的原始拍位；
    * 旧调用方只有秒数时才经 tempo map 反算，分类规则始终由 core 统一提供（三档之一）。
    */
-  function playHitSound(note, when = null, dest = null, chord = false) {
-    if (!els.metroSound.value || !note) return;
-    if (els.metroSound.value === "abc") {
-      playSoundVariant(note.hitSoundVoice, when, dest);
-      return;
-    }
-    const parsed = state._parsed;
-    const beat = Number.isFinite(note.beat) ? note.beat
-      : parsed && parsed.secToBeat ? parsed.secToBeat(note.t) : NaN;
-    const chordSound = state.chordSound !== false;
-    const variant = Core.hitSoundKind
+  function hitVariant(note, kind, parsed, chord, chordSound) {
+    if (kind === "abc") return note.hitSoundVoice;
+    const beat = Number.isFinite(note.beat) ? note.beat : parsed?.secToBeat?.(note.t);
+    return Core.hitSoundKind
       ? Core.hitSoundKind(beat, { chord, chordSound })
       : chord && chordSound ? "chord" : "normal";
-    playSoundVariant(variant, when, dest);
+  }
+
+  function playHitSound(note, when = null, dest = null, chord = false) {
+    const kind = els.metroSound.value;
+    if (!kind || !note) return;
+    playSoundVariant(hitVariant(note, kind, state._parsed, chord, state.chordSound !== false), when, dest);
   }
 
   // —— 打点音排程器 ——
@@ -364,26 +338,25 @@
    * 所有按键音（素材与合成、试听与排程）都经过它，所以「整体响度」只在这里调一次。
    * 不支持 WaveShaper 的环境自动降级为直通，功能不受影响。
    */
+  function createSfxBus(context, destination) {
+    const bus = context.createGain();
+    bus.gain.value = SFX_BUS.preGain;
+    const chain = [bus];
+    if (context.createWaveShaper) {
+      const limiter = context.createWaveShaper();
+      limiter.curve = limiterCurve();
+      // Oversampling could exceed the limiter ceiling.
+      limiter.oversample = "none";
+      bus.connect(limiter);
+      chain.push(limiter);
+    }
+    chain.at(-1).connect(destination);
+    return { bus, chain };
+  }
+
   function sfxBus() {
     if (!audioCtx) return null;
-    if (!sfxSched.bus) {
-      const bus = audioCtx.createGain();
-      bus.gain.value = SFX_BUS.preGain;
-      const chain = [bus];
-      let tail = bus;
-      if (audioCtx.createWaveShaper) {
-        const limiter = audioCtx.createWaveShaper();
-        limiter.curve = limiterCurve();
-        // 必须 none：2x/4x 的插值过冲会让峰值反超 0dBFS，天花板保证失效。
-        limiter.oversample = "none";
-        bus.connect(limiter);
-        chain.push(limiter);
-        tail = limiter;
-      }
-      tail.connect(A.master() || audioCtx.destination);   // WebAudio 音乐共用此总线；原生媒体音乐独立直出
-      sfxSched.bus = bus;
-      sfxSched.chain = chain;
-    }
+    if (!sfxSched.bus) Object.assign(sfxSched, createSfxBus(audioCtx, A.master() || audioCtx.destination));
     return sfxSched.bus;
   }
 
@@ -528,6 +501,7 @@
     playHitSound,
     playSoundVariant,
     previewSfx,
+    prepareRecordingSfx,
     sfxReset,
     sfxTimerSync,
     setPlaying,

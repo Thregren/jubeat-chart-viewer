@@ -194,7 +194,7 @@
     drawDensity(null, density.dur === previousDuration);
   }
 
-  function drawDensityBase() {
+  function drawDensityBase(placeholder) {
     const base = density.base;
     if (!base || !density.rect) return false;
     const ctx2 = base.getContext("2d");
@@ -207,7 +207,7 @@
 
     ctx2.fillStyle = "#0a0d14";
     ctx2.fillRect(0, 0, w, h);
-    if (!density.counts.length || density.placeholder) {
+    if (!density.counts.length || placeholder) {
       ctx2.fillStyle = "#4a5266";
       ctx2.font = "11px " + (getComputedStyle(document.body).fontFamily || "sans-serif");
       ctx2.fillText(
@@ -260,17 +260,19 @@
   function drawDensity(posSec = null, onlyIfDirty = false) {
     const cv = els.densityCanvas;
     if (!cv || !density.rect) return;
+    const exporting = !!A.mode?.videoExport;
+    const placeholder = !exporting && density.placeholder;
     const baseChanged = !density.baseReady || paintedCounts !== density.counts
-      || paintedCropSides !== density.cropSides || paintedPlaceholder !== density.placeholder;
+      || paintedCropSides !== density.cropSides || paintedPlaceholder !== placeholder;
     if (baseChanged) {
-      if (!drawDensityBase()) return;
+      if (!drawDensityBase(placeholder)) return;
       paintedCounts = density.counts;
       paintedCropSides = density.cropSides;
-      paintedPlaceholder = density.placeholder;
+      paintedPlaceholder = placeholder;
     } else if (onlyIfDirty) return;
 
     const { w, h } = density.rect, dpr = density.dpr;
-    const hasPlot = density.counts.length > 0 && !density.placeholder;
+    const hasPlot = density.counts.length > 0 && !placeholder;
     if (!hasPlot && !baseChanged) return;
 
     // 播放进度同时控制柱子的颜色和播放头。
@@ -281,7 +283,7 @@
     const cursor = (x0 + Math.max(0, Math.min(dur, now)) * scale) * dpr;
     // 现场播放只在播放头跨过一个画布像素时重画。逐帧录制和拖动预览仍按原始精度绘制。
     const cursorPixel = recording || state.scrubbing ? cursor : Math.round(cursor);
-    const { a, b } = abLoop;
+    const { a, b } = exporting ? { a: null, b: null } : abLoop;
     if (!baseChanged && cursorPixel === paintedCursor && a === paintedA && b === paintedB) return;
     const ctx2 = cv.getContext("2d");
     if (!ctx2) return;

@@ -565,7 +565,7 @@
     els.btnShare.disabled = false;
     els.btnShare.dataset.chart = "";
     document.title = song.title + " · 谱面确认";
-    A.directory.show(song, autoPreview);
+    if (!window.__recVideo) A.directory.show(song, autoPreview);
     els.btnPlay.disabled = !!song.assets && (!song.assets.audio || song.resourceOnly);
     updateActiveSongRow();
     if (isNarrow()) setSidebarOpen(false);   // 手机上选完曲就把抽屉收起来
@@ -574,12 +574,13 @@
     els.npVersion.textContent = song.version.toUpperCase();
 
     // cover
+    const video = window.__recVideo;
     els.cover.classList.remove("on");
-    if (song.cover) {
+    if (song.cover && !video?.cover) {
       const full = coverUrl(song);
       els.cover.onload = () => els.cover.classList.add("on");
       els.cover.onerror = () => els.cover.classList.remove("on");
-      if (A.firstMarkerPending?.() && A.firstMarkerReady && song.assets?.thumb && els.cover.getAttribute("src") !== full) {
+      if (!video && A.firstMarkerPending?.() && A.firstMarkerReady && song.assets?.thumb && els.cover.getAttribute("src") !== full) {
         els.cover.src = thumbUrl(song);
         A.firstMarkerReady.then(() => { if (state.song === song) els.cover.src = full; });
       } else els.cover.src = full;
@@ -592,7 +593,8 @@
     // difficulties
     els.diffRow.replaceChildren();
     const selectedCode = pick?.code || "";
-    song.charts.forEach(c => {
+    const difficulties = window.__recVideo && pick ? [pick] : song.charts;
+    difficulties.forEach(c => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "diff-btn " + diffClass(c.code);
@@ -617,7 +619,7 @@
       return;
     }
     const loading = loadChart(pick.code);
-    window.JubeatBackgroundStories?.select(song);
+    if (!window.__recVideo) window.JubeatBackgroundStories?.select(song);
     return loading;
   }
 
@@ -664,7 +666,10 @@
     const src = audioUrl(song);
     // 同首歌切难度时保留已经下载/解码好的音源；只有换歌才重置后端。
     const keepAudio = A.backend.url === src;
-    const cachedPayload = catalog.get(key);
+    const video = window.__recVideo;
+    const cachedPayload = catalog.get(key) || (video?.song === song && video.difficulty.code === chart.code
+      ? { chart: video.chart, chartMeta: chart, arcadeDensity: video.arcadeDensity }
+      : null);
     stopForLoad(keepAudio, !cachedPayload);
     clearAB(null);   // 换歌 / 换难度：上一首的 A–B 打在旧谱面上，直接清掉
     // 换歌的第一段等待：谱面 json + 音源首包。这时候进度条先出来，别让界面看起来是死的。

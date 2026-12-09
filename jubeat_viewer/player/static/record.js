@@ -19,6 +19,8 @@
 
   /** app.js 启动时读这个标记：录制模式不加载音源（画面时间由录制脚本给定） */
   window.__recActive = true;
+  const video = query.get("video") === "1" && window.frameElement?.jubeatVideoSelection;
+  if (video) window.__recVideo = video;
 
   // 成片构图：类横屏（4:3 宽扁），尺寸由录制脚本通过 rw / rh 传进来，缺省与
   // tools/rec/record.mjs 的 --card-w / --card-h 一致。
@@ -50,12 +52,21 @@
     metroSound: "",                       // 录制页不出声：音轨由录制脚本离线合成
     collapsed: "1",
   };
-  try {
-    for (const [key, value] of Object.entries(PRESET)) {
-      localStorage.setItem(`jubeat.${key}`, value);
+  const settings = Object.entries({ ...PRESET, ...video?.appearance }).map(([key, value]) => [`jubeat.${key}`, value]);
+  if (video) {
+    // 导出 iframe 与播放器同源，预设只在该 iframe 内生效。
+    const map = new Map(settings);
+    window.__recSettings = {
+      getItem: key => map.get(key) ?? null,
+      setItem: (key, value) => map.set(key, value),
+      removeItem: key => map.delete(key),
+    };
+  } else {
+    try {
+      for (const [key, value] of settings) localStorage.setItem(key, value);
+    } catch (_) {
+      /* 保留逐帧录制入口原有的偏好写入行为。 */
     }
-  } catch (_) {
-    /* 无痕模式写不进去就算了：录制本身不依赖 localStorage */
   }
 
   // ── 2. 小工具 ──────────────────────────────────────────────────
@@ -75,7 +86,7 @@
   /** 等一张图加载完：没 src / 已加载 / 出错都算「完」，避免录制卡住 */
   function waitImage(img, timeoutMs = 4000) {
     if (!img || !img.getAttribute("src")) return Promise.resolve();
-    if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+    if (img.complete) return Promise.resolve();
     return new Promise((resolve) => {
       // load / error / 超时三条路竞争同一个 done；谁先到都顺手把监听器和
       // timer 收掉，避免超时后还挂着监听器、timer 也不回收。
@@ -116,17 +127,49 @@
     const side = nowPlaying.querySelector(".np-side");
     const densityWrap = document.getElementById("densityWrap");
     const stats = nowPlaying.querySelector(".stat-row");
-    for (const id of ["statNotes", "statHolds", "statBpm", "statTime"]) {
-      const stat = document.getElementById(id)?.closest(".stat");
-      if (stat) stats.append(stat);
+    if (side && densityWrap && video?.layers?.density !== false) side.append(densityWrap);
+    if (video) {
+      const main = nowPlaying.querySelector(".np-main");
+      const title = main.querySelector("h2");
+      const names = document.createElement("div");
+      names.className = "rec-names";
+      title.before(names);
+      names.append(title, main.querySelector(".np-artist"));
+      main.append(stats);
+      if (video.layers?.timeline !== false) side.append(document.getElementById("timelineWrap"));
+      card.classList.add("stage", "rec-video");
+    } else {
+      for (const id of ["statNotes", "statHolds", "statBpm", "statTime"]) {
+        const stat = document.getElementById(id)?.closest(".stat");
+        if (stat) stats.append(stat);
+      }
     }
-    if (side && densityWrap) side.append(densityWrap);
     window.JubeatApp.density.cropSides = true;
     card.append(nowPlaying, panelStage);
     document.documentElement.classList.add("rec");   // record.css 靠这个类藏掉其余 UI
     document.body.append(card);
     cardEl = card;
     return card;
+  }
+
+  function fitVideoNames() {
+    const names = cardEl.querySelector(".rec-names");
+    const title = names.querySelector("h2");
+    const artist = names.querySelector(".np-artist");
+    const fits = () => names.scrollHeight <= names.clientHeight && names.scrollWidth <= names.clientWidth;
+    if (fits()) return;
+    let low = 0, high = 1;
+    const resize = scale => {
+      title.style.fontSize = (52 * LAYOUT_SCALE * scale) + "px";
+      artist.style.fontSize = (17 * scale) + "px";
+    };
+    for (let i = 0; i < 12; i++) {
+      const scale = (low + high) / 2;
+      resize(scale);
+      if (fits()) low = scale;
+      else high = scale;
+    }
+    resize(low);
   }
 
   /** 当前 marker 设计的逐帧贴图是否全部解码完 —— 没完就录会缺 marker */
@@ -140,6 +183,20 @@
   // ── 4. 生命周期与自检 ────────────────────────────────────────────
   /** 等曲库 / 谱面 / marker 就位 → 摆卡片 → 重新量尺寸 → 等字体与封面 */
   async function ready(timeoutMs = 180000) {
+    if (video) {
+      await window.JubeatApp?.main?.();
+      if (!window.__player?.state.notes.length) throw new Error("录制谱面加载失败");
+      if (!buildCard()) throw new Error("页面结构不对：找不到 .now-playing / .panel-stage");
+      await Promise.all([
+        document.fonts?.ready.catch(() => {}),
+        waitImage(document.getElementById("cover")),
+        window.JubeatApp.prepareVideoMarkers(),
+      ]);
+      fitVideoNames();
+      window.__player.layoutCanvas();
+      window.JubeatApp.layoutDensity();
+      return info();
+    }
     await waitUntil("谱面", () => {
       const player = window.__player;
       return !!(player && player.state.notes.length && player.state.duration > 0
@@ -186,7 +243,7 @@
     for (const note of state.notes) {
       if (note.t - lastT < 1e-4) continue;      // 同一批同押，只留一发（阈值同 core.numberNotes）
       lastT = note.t;
-      const kind = Core.hitSoundKind(note.beat);
+      const kind = Core.hitSoundKind(note.beat, { chord: note.groupSize > 1, chordSound: !!video });
       hits.push({ t: note.t, a: 0, kind });
     }
 

@@ -152,16 +152,18 @@ test('音效总线：SFX_BUS / limiterCurve / preGain + 软限幅，且 oversamp
   }
   assert.match(src, /function\s+limiterCurve\s*\(/, '必须定义 limiterCurve');
 
-  const fn = src.match(/function\s+sfxBus\s*\(\s*\)\s*\{[\s\S]*?\n\s{2}\}\s*\n/);
-  assert.ok(fn, 'app-audio.js 必须定义 sfxBus');
-  assert.match(fn[0], /createWaveShaper/, 'sfxBus 必须插入 WaveShaper 软限幅');
+  const fn = src.match(/function\s+createSfxBus\s*\([^)]*\)\s*\{[\s\S]*?\n\s{2}\}\s*\n/);
+  assert.ok(fn, 'app-audio.js 必须定义 createSfxBus');
+  assert.match(fn[0], /createWaveShaper/, 'createSfxBus 必须插入 WaveShaper 软限幅');
   assert.doesNotMatch(fn[0], /createDynamicsCompressor/,
     '不得依赖 DynamicsCompressor 的自动 makeup（跨引擎不一致）');
-  assert.match(fn[0], /limiterCurve\s*\(/, 'sfxBus 必须用 limiterCurve 作为削波曲线');
+  assert.match(fn[0], /limiterCurve\s*\(/, 'createSfxBus 必须用 limiterCurve 作为削波曲线');
   assert.match(fn[0], /oversample\s*=\s*["']none["']/,
     'oversample 必须是 none（2x/4x 的插值过冲会让峰值反超天花板）');
   assert.doesNotMatch(fn[0], /oversample\s*=\s*["'](?:2x|4x)["']/,
-    'sfxBus 的限幅器不得改回 2x / 4x 过采样');
+    'createSfxBus 的限幅器不得改回 2x / 4x 过采样');
+  assert.match(src, /function sfxBus\(\) \{[\s\S]*?createSfxBus\(audioCtx,/, '实时播放共用音效总线');
+  assert.match(src, /connect\(context, destination\) \{[\s\S]*?createSfxBus\(context, destination\)/, '离线导出共用音效总线');
 });
 
 test('去注释器本身有效：注释里的禁用词不会误报，代码里的会保留', () => {

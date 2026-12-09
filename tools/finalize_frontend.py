@@ -6,6 +6,9 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
+VIDEO_RENDERER = 'static/video-render.html'
+VIDEO_RENDERER_META = '<meta name="jubeat-video-renderer" content="1">'
+
 # 原子写只有 jubeat_viewer/player/media.py 一份。
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'jubeat_viewer/player'))
 
@@ -21,6 +24,7 @@ class Tags(HTMLParser):
         super().__init__()
         self.metadata = []
         self.entries = []
+        self.catalog_preloads = []
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
@@ -29,6 +33,10 @@ class Tags(HTMLParser):
             if not attrs.get('src'):
                 raise ValueError('Deployment extensions require an external script')
             self.entries.append((attrs['src'], self.get_starttag_text() + '</script>'))
+        if tag == 'link' and attrs.get('rel') == 'preload' and attrs.get('as') == 'fetch':
+            path = urlsplit(attrs.get('href') or '').path
+            if 'data-version-preload' in attrs or path.endswith('/library.json'):
+                self.catalog_preloads.append(self.get_starttag_text())
         if tag == 'meta' and (
             attrs.get('name', '').startswith(('jubeat-share-', 'twitter:'))
             or attrs.get('name') == 'description'
@@ -36,6 +44,18 @@ class Tags(HTMLParser):
             or attrs.get('itemprop') in {'name', 'description', 'image'}
         ) or tag == 'link' and attrs.get('rel') == 'canonical':
             self.metadata.append(self.get_starttag_text())
+
+
+def video_renderer(home):
+    """Build the recording frame from the same layout, with no catalog startup traffic."""
+    home = home.replace(VIDEO_RENDERER_META + '\n', '')
+    tags = Tags(home)
+    for tag in [*tags.catalog_preloads, *(tag for _, tag in tags.entries)]:
+        home = home.replace(tag, '', 1)
+    # The recording document lives under static/. Share the same URL base for chart assets.
+    home = re.sub(r"""((?:src|href)=["'])(static/|data/)""", lambda m: m[1] + '../' + m[2], home)
+    metadata = '<meta name="jubeat-share-root" content="../"><meta name="robots" content="noindex">'
+    return home.replace('</head>', metadata + '\n</head>', 1)
 
 
 def finalize(site, previous=None):
@@ -68,6 +88,11 @@ def finalize(site, previous=None):
             if '</body>' not in home:
                 raise ValueError('Viewer entry has no closing body')
             home = home.replace('</body>', tag + '\n</body>', 1)
+    home = home.replace(VIDEO_RENDERER_META + '\n', '')
+    recording = None
+    if 'id="video-export-code"' in home:
+        recording = video_renderer(home)
+        home = home.replace('</head>', VIDEO_RENDERER_META + '\n</head>', 1)
     shell = home
     for tag in home_tags.metadata:
         shell = shell.replace(tag, '')
@@ -90,6 +115,8 @@ def finalize(site, previous=None):
         text = re.sub(r'((?:src|href)=["\'])(static/|data/versions/|data/library\.json)', lambda m: m[1] + '../' + m[2], text)
         pages[page] = text
     # Validate every page before writing anything. Call inside SiteTransaction.
+    if recording is not None:
+        write(site / VIDEO_RENDERER, recording)
     write(entry, home)
     for page, text in pages.items():
         write(page, text)

@@ -33,7 +33,8 @@
 
   async function boot() {
     assertEls();           // 先自检页面元素：缺了就直接报清楚，别等某个事件炸出白屏
-    const libraryReady = loadLibrary();
+    const video = window.__recVideo;
+    const libraryReady = video ? Promise.resolve(false) : loadLibrary();
     buildGlowPairOptions();
     buildPanel();
     bindEvents();
@@ -132,7 +133,8 @@
     };
     window.__player.ready = libraryReady;
     const library = await libraryReady;
-    if (library) await A.restoreSharedSong();
+    if (video) await selectSong(video.song, video.difficulty.code, {autoPreview: false});
+    else if (library) await A.restoreSharedSong();
 
   }
 

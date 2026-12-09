@@ -96,6 +96,36 @@
   const FRAME_CACHE_BYTES = 48 * 1024 * 1024;
   const INACTIVE_FRAME_BYTES = 4 * 1024 * 1024;
   let pendingDesign = null;
+  let manifest;
+  const exportLeases = new Map();
+
+  // Keep borrowed bitmaps alive even if the parent selects a different Marker.
+  function borrowVideoMarkers(id) {
+    const urls = new Map([...markerCfg.images.keys()].map(url => [new URL(url, document.baseURI).href, url]));
+    const held = new Map();
+    return {
+      manifest,
+      ready: pendingDesign?.id === id && !markerCfg.design ? A.firstMarkerReady : null,
+      frame(absoluteUrl) {
+        const url = urls.get(absoluteUrl);
+        if (held.has(url)) return held.get(url);
+        const img = markerCfg.images.get(url);
+        if (!img?._settled || !resourceReady(img)) return null;
+        exportLeases.set(url, (exportLeases.get(url) || 0) + 1);
+        held.set(url, img);
+        return img;
+      },
+      release() {
+        for (const url of held.keys()) {
+          const leases = exportLeases.get(url) - 1;
+          if (leases) exportLeases.set(url, leases);
+          else exportLeases.delete(url);
+        }
+        held.clear();
+        trimFrameCache();
+      },
+    };
+  }
   let reservedFrameBytes = 0;
 
   const framePrefixes = new WeakMap();
@@ -109,7 +139,7 @@
   function pinnedFrame(url) {
     const current = designFramePrefix(markerCfg.design);
     const pending = designFramePrefix(pendingDesign);
-    return (current && url.startsWith(current)) || (pending && url.startsWith(pending));
+    return exportLeases.has(url) || (current && url.startsWith(current)) || (pending && url.startsWith(pending));
   }
 
   function closeFrameSource(source) {
@@ -121,9 +151,12 @@
   function releaseFrame(url, img) {
     if (markerCfg.images.get(url) === img) markerCfg.images.delete(url);
     img._abort?.abort();
-    closeFrameSource(img._source);
-    for (const frame of img._frames?.values() || []) closeFrameSource(frame);
-    img._source = null; img._frames?.clear(); img._ownedBytes = 0;
+    if (!img._borrowed) {
+      closeFrameSource(img._source);
+      for (const frame of img._frames?.values() || []) closeFrameSource(frame);
+      img._frames?.clear();
+    }
+    img._source = null; img._frames = null; img._ownedBytes = 0;
     for (const [key, view] of atlasViews) if (view._parent === img) atlasViews.delete(key);
     for (const [key, old] of lastDrawn) if (old === img || old?._parent === img) lastDrawn.delete(key);
     // Resolve selection gates immediately; cancellation must never retry.
@@ -189,7 +222,7 @@
     return loadNativeImage(src, signal);
   }
 
-  function downloadFrame(img, url, src = url) {
+  function downloadFrame(img, url, src = url, sharedSheet = null) {
     img._settled = false;
     img._promise = frameDownloads.run(async () => {
       if (markerCfg.images.get(url) !== img || !pinnedFrame(url)) {
@@ -209,28 +242,33 @@
         // The full PNG has the same rectangles and remains usable if the optional playback sheet fails.
         const fallback = img._tries && atlas?.fallback;
         if (fallback) src = fallback.file + (img._tries > 1 ? '?markerRetry=' + img._tries : '');
-        const response=await fetch(src,{signal:abort.signal,cache:/\.[a-f0-9]{20}\./.test(src)?'force-cache':'default'});
         const webp = !fallback && atlas?.webp;
         const blocks = !fallback && atlas?.blocks;
         const unpackLimit = blocks ? 28 + 81*Math.ceil((atlas.width+2)/4)*Math.ceil((atlas.height+2)/4) : 0;
-        const bytes = await window.JubeatRuntime.readBytes(response, blocks ? unpackLimit : 4*1024*1024);
-        assertCurrent();
-        const dimensions = blocks ? atlas : webp ? window.JubeatRuntime.losslessWebpSize(bytes) : window.JubeatRuntime.pngSize(bytes);
-        const sheetBytes=dimensions.width*dimensions.height*4;
-        if (atlas && (atlas.width !== dimensions.width || (fallback || atlas).height !== dimensions.height)) {
-          throw Error('Marker 图集尺寸与清单不符');
+        let dimensions = sharedSheet;
+        let bytes;
+        if (!dimensions) {
+          const response = await fetch(src, {signal:abort.signal,cache:/\.[a-f0-9]{20}\./.test(src)?'force-cache':'default'});
+          bytes = await window.JubeatRuntime.readBytes(response, blocks ? unpackLimit : 4*1024*1024);
+          assertCurrent();
+          dimensions = blocks ? atlas : webp ? window.JubeatRuntime.losslessWebpSize(bytes) : window.JubeatRuntime.pngSize(bytes);
+          if (atlas && (atlas.width !== dimensions.width || (fallback || atlas).height !== dimensions.height)) {
+            throw Error('Marker 图集尺寸与清单不符');
+          }
         }
+        const sheetBytes = dimensions.width * dimensions.height * 4;
         // 紧凑图集直接用源矩形绘制，省掉逐帧裁切和解码峰值的第二份像素。
         // 空隙超过 20% 时仍保留独立帧。录制也继续使用独立帧以保持原采样。
         const cropAtlas = atlas && (recording || atlas.frameBytes < sheetBytes * 0.8);
         const frameBytes = cropAtlas ? atlas.frameBytes : 0;
         // During palette expansion the packed stream and straight RGBA pixels coexist with the bitmap.
-        reserved=sheetBytes+frameBytes+(blocks ? 2*unpackLimit+sheetBytes : 0);
+        reserved=sharedSheet ? frameBytes : sheetBytes+frameBytes+(blocks ? 2*unpackLimit+sheetBytes : 0);
         trimFrameCache(reserved+reservedFrameBytes);
-        const used=[...markerCfg.images.values()].reduce((sum,image)=>sum+(image._ownedBytes || image.naturalWidth*image.naturalHeight*4),0);
+        const used=[...markerCfg.images.values()].reduce((sum,image)=>sum+(image._ownedBytes ?? image.naturalWidth*image.naturalHeight*4),0);
         if(used+reservedFrameBytes+reserved>FRAME_CACHE_BYTES){reserved=0;throw Error('Marker 解码预算不足');}
         reservedFrameBytes+=reserved;
-        if (blocks) {
+        if (sharedSheet) source = sharedSheet;
+        else if (blocks) {
           let packed = bytes;
           // With Content-Encoding: br, fetch already returns the palette stream.
           // Older servers and portable packages still send the gzip palette file.
@@ -260,12 +298,15 @@
         assertCurrent();
         img.naturalWidth=source.width;img.naturalHeight=source.height;
         // 每个分帧都已经有独立的位图。整张图集只在裁切期间需要。
-        if(crops.size)closeFrameSource(source);
+        if(crops.size && !sharedSheet)closeFrameSource(source);
         img._frames=crops;img._ownedBytes=crops.size?frameBytes:sheetBytes;
         img._source=crops.size?null:source;img.complete=true;
         img.dispatchEvent(new Event('load'));
       } catch (_) {
-        if(img._source!==source){closeFrameSource(source);for(const frame of crops.values())closeFrameSource(frame);}
+        if (img._source !== source) {
+          if (!sharedSheet) closeFrameSource(source);
+          for (const frame of crops.values()) closeFrameSource(frame);
+        }
         img.complete=true;img.dispatchEvent(new Event('error'));
       } finally {reservedFrameBytes-=reserved;clearTimeout(timer);img._settled=true;trimFrameCache();}
     }).catch(()=>{});
@@ -294,6 +335,18 @@
       return img;
     }
     img = new EventTarget();
+    const assets = window.__recVideo?.markerAssets;
+    const borrowed = assets?.frame(new URL(url, document.baseURI).href);
+    const sharedSheet = borrowed && atlasSheets.has(url) && !borrowed._frames?.size ? borrowed._source : null;
+    if (borrowed && !sharedSheet) {
+      Object.assign(img, {
+        complete: true, naturalWidth: borrowed.naturalWidth, naturalHeight: borrowed.naturalHeight,
+        _source: borrowed._source, _frames: borrowed._frames, _url: url, _tries: 0,
+        _settled: true, _borrowed: true, _ownedBytes: 0, decode: () => Promise.resolve(),
+      });
+      markerCfg.images.set(url, img);
+      return img;
+    }
     Object.assign(img,{complete:false,naturalWidth:0,naturalHeight:0,_source:null});
     img.decode=()=>img._promise || Promise.resolve();
     img._url = url;
@@ -302,7 +355,7 @@
     img.addEventListener("load", repaintSoon);
     img.addEventListener("error", () => retryFrame(img, url));
     markerCfg.images.set(url, img);
-    downloadFrame(img, url);
+    downloadFrame(img, url, url, sharedSheet);
     return img;
   }
 
@@ -414,11 +467,12 @@
     A.markerLibrary?.refresh();
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),25000);
     try {
-      const res = await fetch(PATHS.markers,{signal:abort.signal});
-      // 先看状态码再看内容：服务器挂了 / 被反代挡下时回来的是 HTML 错误页，
-      // 直接 res.json() 只会抛一句 "Unexpected token '<'"，看不出真正的原因。
-      if (!res.ok) throw new Error(`marker 清单读取失败（${res.status}）`);
-      const data = window.JubeatRuntime.validateMarkers(await window.JubeatRuntime.readJSON(res));
+      let data = window.__recVideo?.markerAssets?.manifest;
+      if (!data) {
+        const res = await fetch(PATHS.markers,{signal:abort.signal});
+        if (!res.ok) throw new Error(`marker 清单读取失败（${res.status}）`);
+        data = window.JubeatRuntime.validateMarkers(await window.JubeatRuntime.readJSON(res));
+      }
       atlasFrames.clear();atlasViews.clear();atlasSheets.clear();
       for(const design of data.designs) {
         highestTier(design.h);
@@ -441,6 +495,7 @@
         }
       }
       if (data.error) throw new Error(String(data.error));
+      manifest = data;
       if (Number(data.unit_ms) > 0) markerCfg.unitMs = Number(data.unit_ms);
       if (Number(data.units_per_frame) > 0) markerCfg.unitsPerFrame = Number(data.units_per_frame);
       const win = data.hit_window_units || {};
@@ -464,7 +519,10 @@
       }
 
       const saved = store(STORAGE.marker);
-      const keepSaved = saved && markerCfg.designs.some((d) => d.id === saved);
+      const keepSaved = (saved === "" && !!window.__recVideo) || markerCfg.designs.some((d) => d.id === saved);
+      // The main page may already be fetching the same opening animation.
+      const inFlight = window.__recVideo?.markerAssets?.ready;
+      if (inFlight) await inFlight;
       const selection = selectMarker(keepSaved ? saved : DEFAULT_MARKER_DESIGN);
       if (waitForSelection) return selection;
     } catch (err) {
@@ -564,6 +622,19 @@
   /** 素材还在下载时给个提示：不然用户以为「选了没反应」。元素可以不存在（老首页）。 */
   function setMarkerBusy(on) {
     if (els.markerHint) els.markerHint.hidden = !on;
+  }
+
+  async function prepareVideoMarkers() {
+    await A.firstMarkerReady;
+    if (window.__recVideo?.appearance?.marker === "") return;
+    const design = pendingDesign || markerCfg.design;
+    if (!design) {
+      throw new Error("Marker 素材加载失败，请重试");
+    }
+    const tier = tierOf(design);
+    const files = playbackFrameFiles(design, "MA", Math.min(design.ma || 0, maHitFrame(design) + 1));
+    if (tier) files.push(...playbackFrameFiles(design, "H" + tier, design.h[tier]));
+    if (!(await preloadUrls(files)).every(Boolean)) throw new Error("Marker 动画帧未加载完整，请重试");
   }
 
   const highestTiers = new WeakMap();
@@ -1311,7 +1382,7 @@
   let rhythmNotes = null, noteRhythmColors = null;
   function numColorHex(note) {
     if(A.mode?.rhythmColor)return normalizeHexColor(A.mode.rhythmColor(note)||numCfg.color);
-    if (!recording && numCfg.colorMode === "rhythm") {
+    if (numCfg.colorMode === "rhythm") {
       if (rhythmNotes !== state.notes) {
         rhythmNotes = state.notes;
         noteRhythmColors = window.JubeatCore.rhythmColors(rhythmNotes);
@@ -1830,7 +1901,8 @@
     const wantGlow = chord && style !== "frame";
     let text, layout, x, y, palette, glyphs;
     if (wantGlow || showNum) {
-      text = String(A.memo?.numberFor?.(note, chartT) ?? (note.seq || 0));
+      const numberFor = A.recordingNumberFor || A.memo?.numberFor;
+      text = String(numberFor?.(note, chartT) ?? (note.seq || 0));
       layout = numberLayout(rect, text, cache);
       x = rect.x + layout.x;
       y = rect.y + layout.y;
@@ -2293,6 +2365,8 @@
     firstMarkerPending: () => !markerCfg.design && (!!pendingDesign || (markerCfg.loaded === false && !markerCfg.loadError)),
     markerPrimitives: {frameImage,frameUrl,ready,drawFrameImage,drawComboOverlay,drawHoldArrow,holdCells,drawOrderNumber,drawHoldCountdowns,holdCountdownText,holdCountdownLayout,preloadUrls},
     loadMarkers,
+    prepareVideoMarkers,
+    borrowVideoMarkers,
     clearMarkerChart,
     markerPreviewSources(design) {
       const sources = [];

@@ -161,7 +161,9 @@
         else if (document.documentElement.dataset.theme !== chosen) document.documentElement.dataset.theme = chosen;
         for (const choice of choices) choice.setAttribute('aria-pressed', String(choice === selected));
       };
-      applyTheme(window.__recActive ? 'default' : store('jubeat.viewerTheme'));
+      applyTheme(window.__recActive
+        ? window.__recVideo?.theme ?? 'default'
+        : store('jubeat.viewerTheme'));
       themeToggle.disabled = !!window.__recActive;
       bindChoicePicker(themeToggle, themePicker, choice => {
         applyTheme(choice.dataset.themeValue);
@@ -226,8 +228,9 @@
       };
       for (const preset of numberPresets) numberPreset(...preset);
       const recording = QUERY.get("rec") === "1";
+      const video = window.__recVideo;
       function setNumColorMode(value) {
-        numCfg.colorMode = !recording && value === "rhythm" ? "rhythm" : "custom";
+        numCfg.colorMode = (!recording || video) && value === "rhythm" ? "rhythm" : "custom";
         els.numColorMode.value = numCfg.colorMode;
         els.numColorMode.disabled = recording;
         els.numColor.disabled = numCfg.colorMode === "rhythm";
@@ -321,12 +324,12 @@
       for (const key of ["showCombo", "showNumbers", "showChordGlow"]) {
         if (key === "showChordGlow" || savedSettingsVersion >= 2) els[key].checked = enabled(key, els[key].checked);
       }
-      els.numPerfectOnly.checked = !window.__recActive && enabled("numPerfectOnly", false);
+      els.numPerfectOnly.checked = (!recording || !!video) && enabled("numPerfectOnly", false);
       els.firstMarker.checked = textOf(saved("firstMarker")) !== "0";
       els.chordGlowStyle.value = numCfg.style = normalizeChordStyle(saved("chordGlowStyle"));
       const corner = savedSettingsVersion >= 8 ? saved("numCorner") : null;
       if (corner != null) numCfg.corner = els.numCorner.checked = textOf(corner) === "1";
-      els.longHoldCountdown.checked = !recording && enabled("longHoldCountdown", true);
+      els.longHoldCountdown.checked = (!recording || !!video) && enabled("longHoldCountdown", true);
       els.longHoldCountdown.disabled = recording;
       els.numColor.value = numCfg.color = normalizeHexColor(saved("numColor"));
       setNumColorMode(saved("numColorMode"));
@@ -569,7 +572,7 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      if(A.mode?.ownsFrame || A.excView?.active)return;
+      if(A.mode?.ownsFrame || A.excView?.active || e.target?.closest?.("#videoExport"))return;
       if (e.target?.closest?.('#btnMarkerLibrary, #markerList')) return;
       const tag = (e.target && e.target.tagName) || "";
       if (e.defaultPrevented || e.target.isContentEditable || tag === 'SUMMARY'
@@ -685,6 +688,7 @@
   const versionRequests = new window.JubeatRuntime.RequestScope();
 
   async function checkFrontVersion() {
+    if (window.__recVideo) return;
     if (document.hidden || versionReloaded || frontVersion() === "dev") return;   // dev（没有 ?v=）不参与
     // 节流：切前台很频繁（每次都可能触发），一分钟查一次足够。
     // 这个请求是 cache:no-store + 唯一 query，会穿透 CDN 直达源站，别打太勤。

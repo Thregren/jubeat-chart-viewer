@@ -4,6 +4,8 @@
   const A = window.JubeatApp;
   const Runtime = window.JubeatRuntime;
   let Memo = window.JubeatMemo;
+  const exportButton = document.getElementById("btnExportVideo");
+  const exportDialog = document.getElementById("videoExport");
   const toggle = document.getElementById("btnMemo");
   const panel = document.getElementById("memoPanel");
   const list = document.getElementById("memoList");
@@ -60,6 +62,10 @@
     download.disabled = true;
     updateNavigation();
     toggle.disabled = !selection && panel.hidden;
+    if (exportButton) {
+      exportButton.hidden = !selection || !!window.__recActive;
+      exportButton.disabled = !selection || !A.audioUrl(song);
+    }
     if (!panel.hidden) load();
   }
 
@@ -568,5 +574,20 @@
     else scheduleWindow();
   }).observe(list);
 
-  A.memo = { setChart, numberFor, paint, onSeek, get needsPausePaint() { return wasPlaying; } };
+  exportButton?.addEventListener("click", async () => {
+    if (!selection || A.mode?.ownsFrame) return;
+    try {
+      await window.JubeatLoadScript("video-export-code");
+      if (selection && !exportDialog.open && !A.mode?.ownsFrame) A.videoExport.open(selection);
+    } catch {
+      A.toast("视频导出模块加载失败，请重试", true);
+    }
+  });
+
+  async function videoData(selected, signal) {
+    if (selection !== selected) throw new Error("所选难度已变更，请重新打开导出窗口");
+    return memo ? { memo, numbers: playbackNumbers } : makeMemo(selected, signal);
+  }
+
+  A.memo = { setChart, numberFor, paint, onSeek, videoData, get needsPausePaint() { return wasPlaying; } };
 })();

@@ -8,6 +8,8 @@
   const flatten=document.getElementById("timelineFlatten");
   const ctx=canvas.getContext("2d",{alpha:false}), colors=["#66dcff","#b9a0ff","#ffd16a","#7ce3a5"];
   let shown=false, model=null, notes=null, events=null, chart=null, drag=null;
+  const video=window.__recVideo;
+  if(video?.timeline) span.value=video.timeline.span;
   let ordinaryDivision=division.value, divisionChart=null;
   function chartDivision(data) {
     const grid=data?.meta?.rhythm_grid;
@@ -18,7 +20,7 @@
     if(data ? divisionChart?.has(data) : divisionChart===null) return;
     // Remember the chart's division selection without retaining its payload.
     divisionChart=data ? new WeakSet([data]) : null;
-    division.value=chartDivision(data) || ordinaryDivision;
+    division.value=video?.timeline?.division || chartDivision(data) || ordinaryDivision;
   }
   const recording=!!window.__recActive;
   const quickButton=document.createElement("button");
@@ -159,7 +161,8 @@
     presentedAt=NaN;
   }
   function drawTimeline(sec) {
-    const active=shown && !recording && !A.mode?.ownsFrame;
+    const exporting=!!A.mode?.videoExport;
+    const active=exporting || (shown && !recording && !A.mode?.ownsFrame);
     if (activeBefore !== active) {
       activeBefore=active; wrap.hidden=!active;slot.classList.toggle("timeline-open",active);size.dirty=true;
       if(!active)releaseCanvas();
@@ -174,7 +177,7 @@
     if(size.dirty){size={w:canvas.clientWidth,h:canvas.clientHeight,dirty:false};}
     const {w,h}=size;
     if(w<1 || h<1)return;
-    const dpr=Math.min(2,A.renderRatio(w,h));
+    const dpr=exporting ? 1 : Math.min(2,A.renderRatio(w,h));
     const pixelW=Math.round(w*dpr),pixelH=Math.round(h*dpr),resized=canvas.width!==pixelW||canvas.height!==pixelH;
     if(resized) {
       if(canvas.width!==pixelW)canvas.width=pixelW;

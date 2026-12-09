@@ -12,7 +12,8 @@
   const services = new window.JubeatServices.Services();
   A.services = services;
   const settings = services.register('settings', new window.JubeatServices.SettingsStore(
-    () => window.__recActive ? null : window.JubeatPreferences, () => localStorage,
+    () => window.__recActive ? null : window.JubeatPreferences,
+    () => window.__recSettings || localStorage,
     () => A.toast?.("设置保存失败，请重试")));
   const renderer = services.register('renderer', new window.JubeatServices.CanvasRenderer());
   const coarsePointer = window.matchMedia?.('(pointer: coarse)');

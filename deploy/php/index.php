@@ -388,6 +388,9 @@ function jubeat_php_run(): void
         jubeat_fail(404, '404 Not Found');
         return;
     }
+    if (preg_match('#^static/video-aac-worker\.js(?:\.[a-f0-9]{20}\.js)?$#D', $file['rel']) === 1) {
+        header("Content-Security-Policy: default-src 'none'; script-src 'wasm-unsafe-eval'");
+    }
     jubeat_send($file['path'], $file['rel'], $method, [
         'range' => $_SERVER['HTTP_RANGE'] ?? '',
         'if-none-match' => $_SERVER['HTTP_IF_NONE_MATCH'] ?? '',

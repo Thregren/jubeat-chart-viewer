@@ -510,6 +510,7 @@
     firstAfter,
     firstAtOrAfter,
     countPassed,
+    countAtMost,
     indexIntervals,
     chartHolds,
     visitActiveNotes,

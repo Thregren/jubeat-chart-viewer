@@ -109,6 +109,9 @@
           <span class="sidebar-expand-label" aria-hidden="true">展开</span>
         </button>
         <div class="stage-theme">
+          <button id="btnShare" type="button" aria-label="分享歌曲" title="分享歌曲，从头开始" disabled>
+            <span class="share-icon" aria-hidden="true"></span>
+          </button>
           <button id="themeToggle" type="button" aria-label="切换主题" aria-expanded="false" aria-controls="themePicker">
             <span class="theme-icon" aria-hidden="true"></span>
           </button>
@@ -184,7 +187,7 @@
         </div>
         <div class="np-main">
           <div class="np-actions" aria-label="歌曲操作">
-            <button id="btnShare" class="song-share-btn" type="button" aria-label="分享歌曲" title="分享歌曲，从头开始" disabled>分享</button>
+            <button id="btnExportVideo" class="song-share-btn" type="button" aria-haspopup="dialog" hidden disabled>导出视频</button>
             <button id="btnBackgroundStory" class="song-share-btn" type="button" aria-label="查看歌曲背景故事" aria-expanded="false" aria-haspopup="dialog" hidden>背景故事</button>
             <button id="btnRadar" class="song-share-btn" type="button" aria-label="查看谱面能力图" aria-haspopup="dialog" disabled>能力图</button>
             <button id="btnMemo" class="song-share-btn" type="button" aria-controls="memoPanel" aria-expanded="false" disabled>数字谱</button>
@@ -477,6 +480,31 @@
 
   <div id="toast" class="toast" hidden></div>
   <audio id="audio" preload="none"></audio>
+  <dialog class="radar-dialog" id="videoExport" aria-labelledby="videoExportTitle" aria-describedby="videoExportStatus">
+    <div class="radar-head">
+      <div><h2 id="videoExportTitle">导出谱面视频</h2><p id="videoExportChart"></p></div>
+      <button id="videoExportClose" class="story-close" type="button">关闭</button>
+    </div>
+    <div class="video-export-body">
+      <fieldset class="video-export-options" id="videoExportOptions" aria-label="视频设置">
+        <label class="video-export-rate" for="videoExportRate">
+          帧率
+          <select id="videoExportRate">
+            <option value="60" selected>60 FPS</option>
+            <option value="30">30 FPS</option>
+          </select>
+        </label>
+        <div class="video-export-layers" role="group" aria-label="视频内容">
+          <label><input type="checkbox" id="videoExportDensity" checked> 物量条</label>
+          <label><input type="checkbox" id="videoExportMemo" checked> 数字谱</label>
+          <label><input type="checkbox" id="videoExportTimeline" checked> 节奏轴</label>
+        </div>
+      </fieldset>
+      <p id="videoExportStatus" role="status">录制布局 · 1440×1080。生成时请保持页面在前台。</p>
+      <progress id="videoExportProgress" max="100" aria-label="视频生成进度" hidden></progress>
+      <button id="videoExportStart" class="story-close" type="button" disabled>开始生成</button>
+    </div>
+  </dialog>
   <dialog class="radar-dialog" id="radarPanel" aria-labelledby="radarTitle" aria-describedby="radarSong">
     <div class="radar-head">
       <div><h2 id="radarTitle">谱面能力图</h2><p id="radarSong"></p></div>
@@ -495,7 +523,7 @@
   <script src="static/core.js?v=0.7.50"></script>
   <script src="static/runtime.js?v=0.7.50"></script>
   <script src="static/services.js?v=0.7.50"></script>
-  <!-- 录制模式（?rec=1）：必须在 app 各层之前跑，它要在播放器读设置前把录制预设写进 localStorage -->
+  <!-- 录制预设必须在播放器读取设置前应用。 -->
   <template id="record-code"><script src="static/record.js?v=0.7.50&ui=clap"></script></template>
   <script src="static/optional-assets.js?v=0.7.50"></script>
   <!-- /player-bootstrap -->
@@ -523,6 +551,10 @@
   <script src="static/app-player.js?v=0.7.50"></script>
   <script src="static/app-render.js?v=0.7.50&memo-view=1"></script>
   <script src="static/app-wiring.js?v=0.7.50&ui=clap"></script>
+  <template id="video-media-code"><script src="static/video-media.js?v=0.7.50"></script></template>
+  <template id="video-aac-code"><script src="static/video-aac.js?v=0.7.50"></script></template>
+  <template id="video-aac-worker"><script src="static/video-aac-worker.js?v=0.7.50"></script></template>
+  <template id="video-export-code"><script src="static/video-export.js?v=0.7.50"></script></template>
   <template id="memo-core"><script src="static/memo-generator.js?v=0.7.50&memo-view=6"></script></template>
   <script src="static/app-memo.js?v=0.7.50&memo-view=7"></script>
   <!-- /player-controls -->

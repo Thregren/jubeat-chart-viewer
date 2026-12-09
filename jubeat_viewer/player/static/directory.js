@@ -6,7 +6,9 @@
     root.JubeatDirectory = api;
     const app = root.JubeatApp;
     app.catalog = app.services.register('catalog', new root.JubeatServices.CatalogStore(app.state.chartCache));
-    app.readLibrary = api.catalogReader(app, root.JubeatRuntime, app.catalog.libraryRequests);
+    app.readLibrary = api.catalogReader(app, root.JubeatRuntime, app.catalog.libraryRequests, {
+      early: !root.__recVideo,
+    });
   }
 })(typeof window !== 'undefined' ? window : globalThis, () => {
   'use strict';
@@ -64,7 +66,7 @@
     validate?.(merged, {rowsChecked: true});
     return merged;
   }
-  function catalogReader(A, Runtime, requests) {
+  function catalogReader(A, Runtime, requests, {early = true} = {}) {
     async function read(force, signal) {
       const res = await fetch(A.PATHS.library, {cache: force ? "reload" : "default", signal});
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
@@ -86,9 +88,9 @@
       const result = read(force, request.signal).finally(() => requests.finish(request));
       return {request, started, result};
     }
-    let first = start(false);
+    let first = early ? start(false) : null;
     // Boot attaches its error UI after the remaining player scripts execute.
-    first.result.catch(() => {});
+    first?.result.catch(() => {});
     return force => {
       const job = first && !force ? first : start(force);
       first = null;

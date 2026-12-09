@@ -16,6 +16,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import sys
 import traceback
 from http.server import BaseHTTPRequestHandler
@@ -329,7 +330,10 @@ class Handler(BaseHTTPRequestHandler):
         ctype = media.guess_ctype(dest.name)
         if dest.suffix in {".html", ".js", ".css"}:
             ctype += "; charset=utf-8"
-        return media.stream_file(self, dest, ctype, self._hdr({"Cache-Control": "no-cache"}))
+        headers = {"Cache-Control": "no-cache"}
+        if re.fullmatch(r"video-aac-worker\.js(?:\.[a-f0-9]{20}\.js)?", rel):
+            headers["Content-Security-Policy"] = "default-src 'none'; script-src 'wasm-unsafe-eval'"
+        return media.stream_file(self, dest, ctype, self._hdr(headers))
 
     def _serve_marker(self, rel: str) -> None:
         dest = markers.asset_path(rel)

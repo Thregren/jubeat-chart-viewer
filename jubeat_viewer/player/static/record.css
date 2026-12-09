@@ -28,11 +28,12 @@ html.rec #app { display: none !important; }
   display: flex;
   flex-direction: column;
   padding: 0;
-  background: var(--void);
   color: var(--ink);
   font-family: var(--font);
   font-size: calc(28px * var(--rec-scale, 1));
 }
+
+#recCard:not(.rec-video) { background: var(--void); }
 
 /* —— 歌曲信息 —— */
 #recCard .now-playing {
@@ -170,3 +171,76 @@ html.rec #app { display: none !important; }
 }
 
 #recCard .song-share-btn { display: none; }
+
+
+/* The single-chart browser export follows the compact recording layout. */
+#recCard.rec-video .now-playing {
+  grid-template-columns: 204px 348px minmax(0, 1fr);
+  align-items: start;
+  gap: 25px;
+  height: 246px;
+  flex: none;
+  padding: 14px 36px 16px 16px;
+}
+
+#recCard.rec-video .cover-wrap {
+  grid-area: 1 / 1;
+  width: 204px;
+  height: 204px;
+  align-self: start;
+  margin-top: 11px;
+}
+
+#recCard.rec-video .np-main {
+  grid-area: 1 / 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content minmax(0, 1fr) max-content max-content;
+  height: 204px;
+  padding: 10px 0 0;
+  gap: 5px;
+}
+
+#recCard.rec-video .np-actions { display: none; }
+#recCard .chart-actions { margin-bottom: 0; }
+#recCard.rec-video .np-kicker { font-size: 15px; }
+
+#recCard.rec-video .rec-names {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#recCard.rec-video .rec-names > * {
+  flex: none;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#recCard.rec-video .np-artist { font-size: 17px; line-height: 1.15; margin: 0; }
+#recCard.rec-video .diff-btn { min-width: 84px; padding: 10px 14px; line-height: 1.1; }
+#recCard.rec-video .stat-row { grid-template-columns: 62px 78px 58px minmax(0, 1fr); gap: 13px; }
+#recCard.rec-video .stat label { font-size: 13px; }
+#recCard.rec-video .stat .stat-value { font-size: 24px; }
+
+#recCard.rec-video .np-side {
+  grid-area: 1 / 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-self: start;
+  gap: 17px;
+  margin: 18px 0 0;
+}
+
+#recCard.rec-video .timeline-wrap {
+  height: 122px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}

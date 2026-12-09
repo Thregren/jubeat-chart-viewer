@@ -7,6 +7,7 @@ import shutil
 import argparse
 from pathlib import Path, PurePosixPath
 from asset_hash import marker_atlas_files, HASHED_RE as HASHED, canonical_frontend, is_hashed as hashed_path
+from finalize_frontend import VIDEO_RENDERER, video_renderer
 from site_transaction import read_site
 
 def safe_file(root: Path, rel: str) -> Path:
@@ -99,6 +100,8 @@ def portable_files(root: Path) -> tuple[set[str], dict[str, bytes]]:
                 raise ValueError("Frontend changed while packaging: " + rel)
             html = html.replace(rel, canonical)
         replacements["index.html"] = html.encode()
+        if VIDEO_RENDERER in files:
+            replacements[VIDEO_RENDERER] = video_renderer(html).encode()
     # Library media/charts have canonical fallbacks; unhashed marker and sound
     # assets, private extension directories, and dynamic frontend modules remain.
     return {rel for rel in files if not hashed_path(rel) or rel in retained_hashes}, replacements

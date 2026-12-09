@@ -243,7 +243,13 @@ try {
     const box = await stack.boundingBox();
     const buttons = stack.locator('button:visible');
     assert.deepEqual(await buttons.evaluateAll(elements => elements.map(element => element.id)),
-      ['btnShare', 'btnBackgroundStory', 'btnRadar', 'btnMemo']);
+      ['btnExportVideo', 'btnBackgroundStory', 'btnRadar', 'btnMemo']);
+    const share = await target.locator('#btnShare').boundingBox();
+    const theme = await target.locator('#themeToggle').boundingBox();
+    assert(share && theme && share.x + share.width < theme.x && share.y === theme.y,
+      'Share sits directly to the left of the theme picker');
+    assert.equal(share.width, theme.width);
+    assert.equal(share.height, theme.height);
     assert(box && box.x >= 0 && box.x + box.width <= width, `Action stack fits at ${width}px`);
     assert.equal(box.height, expectedHeight);
     const rowHeight = (expectedHeight - 3 * gap) / 4;
